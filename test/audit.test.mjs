@@ -19,9 +19,23 @@ test('shipped packages: nested and scoped node_modules', () => {
 
 test('audit: OSV findings per extension; a failed OSV answer is incomplete', async () => {
   const ok = async (url, init) => ({ status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.package.name === 'send' ? { vulns: [{ id: 'GHSA-send' }] } : {})) }) })
-  const r = await auditExtensions(installedExtensions(home), { fetch: ok })
+  const r = await auditExtensions(installedExtensions(home), { fetch: ok, remedy: false })
   assert.equal(r.incomplete, false)
   assert.deepEqual(r.extensions[0].findings.map((f) => `${f.package}@${f.version}:${f.advisories}`), ['send@0.17.2:GHSA-send'])
   const bad = async () => ({ status: 503, text: async () => '' })
-  assert.equal((await auditExtensions(installedExtensions(home), { fetch: bad })).incomplete, true)
+  assert.equal((await auditExtensions(installedExtensions(home), { fetch: bad, remedy: false })).incomplete, true)
+})
+
+test('remedy: the newest Open VSX version, and which affected packages it still ships', async () => {
+  const { appendToZip, EMPTY_ZIP } = await import('../dist/zip.js')
+  const vsix = appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'ritwickdey', name: 'LiveServer', version: '5.8.0' })) },
+    { name: 'extension/node_modules/send/package.json', data: Buffer.from(JSON.stringify({ name: 'send', version: '0.19.0' })) }
+  ])
+  const fetch = async (url, init) => url.endsWith('querybatch')
+    ? { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.version === '0.17.2' || q.package.name === 'ms' ? { vulns: [{ id: 'GHSA-x' }] } : q.version === '0.19.0' ? { vulns: [{ id: 'GHSA-other' }] } : {})) }) }
+    : url === 'https://open-vsx.org/api/ritwickdey/LiveServer' ? { status: 200, text: async () => JSON.stringify({ version: '5.8.0', files: { download: 'https://open-vsx.org/api/ritwickdey/LiveServer/5.8.0/file/x.vsix' } }) } : { status: 404, text: async () => '' }
+  const r = await auditExtensions(installedExtensions(home), { fetch, bytes: async () => vsix })
+  // send 0.19.0 has another advisory, not GHSA-x: fixed for this finding; ms is gone.
+  assert.deepEqual(r.extensions[0].remedy, { latest: '5.8.0', registry: 'open-vsx', stillAffected: [] })
 })

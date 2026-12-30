@@ -32,7 +32,7 @@ async function main (argv: string[]): Promise<number> {
     else for (const e of found) console.log(`${e.editor}\t${e.id}@${e.version}\t${e.path}`)
     return 0
   }
-  const result = await auditExtensions(found)
+  const result = await auditExtensions(found, { remedy: !argv.includes('--no-remedy') })
   for (const w of [...warnings, ...result.warnings]) console.error(`warning: ${w}`)
   if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
   else {
@@ -40,6 +40,12 @@ async function main (argv: string[]): Promise<number> {
       if (r.findings.length === 0) continue
       console.log(`${r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
       for (const f of r.findings) console.log(`  ${f.package}@${f.version} (${f.path}): ${f.advisories.join(', ')}`)
+      if (r.remedy) {
+        const fixed = r.findings.length - r.remedy.stillAffected.length
+        console.log(r.remedy.latest === r.extension.version
+          ? `  -> ${r.extension.version} is the newest version on Open VSX; no fix released`
+          : `  -> newest on Open VSX: ${r.remedy.latest} (${fixed} of ${r.findings.length} fixed there; still affected: ${r.remedy.stillAffected.join(', ') || 'none'})`)
+      }
     }
     console.log(`${found.length} extensions; ${result.extensions.filter((r) => r.findings.length > 0).length} ship npm packages with advisories.`)
   }
