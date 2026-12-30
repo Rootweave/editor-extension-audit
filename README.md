@@ -47,6 +47,10 @@ the installed build's platform is checked (a pre-release only if the
 installed one is): each finding is fixed there, no longer shipped, or still
 affected (a copy of the package with one of the same advisories). Extensions only on Microsoft's Marketplace get no remedy
 (its terms limit the use of its offerings to Microsoft's products).
+Extensions installed in WSL or on an SSH host live on that machine (in
+`~/.vscode-server/extensions` and the like): run the tool there, or point
+`--extensions-dir` at the folder (from Windows, for example
+`\\wsl.localhost\Ubuntu\home\USER\.vscode-server\extensions`).
 The CycloneDX output was checked with osv-scanner 2 (`scan source -L`): it
 reports the same 19 packages for Live Server 5.7.10.
 
