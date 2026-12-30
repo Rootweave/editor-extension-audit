@@ -75,7 +75,7 @@ test('review 2: control characters from package.json are not printed raw', async
   const dir = mkdtempSync(join(tmpdir(), 'eea-r2-'))
   mkdirSync(join(dir, 'x.y-1'))
   writeFileSync(join(dir, 'x.y-1', 'package.json'), JSON.stringify({ publisher: 'x', name: 'y', version: '1.0.0\u001b[2K\rHIDDEN' }))
-  const r = spawnSync(process.execPath, [new URL('../dist/cli.js', import.meta.url).pathname, 'list', '--extensions-dir', dir], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [(await import('node:url')).fileURLToPath(new URL('../dist/cli.js', import.meta.url)), 'list', '--extensions-dir', dir], { encoding: 'utf8' })
   assert.match(r.stdout, /x\.y@1\.0\.0\?\[2K\?HIDDEN/)
   assert.doesNotMatch(r.stdout, /\u001b|\r/)
 })
