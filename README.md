@@ -8,13 +8,13 @@ ship them in `node_modules/`, many inline them into a minified `dist/`. No
 scanner in your projects sees those packages, and the editors do not report
 known vulnerabilities in them.
 
-Planned: audit the extensions installed on a machine (or in a CI image, or a
-`.vsix` file): the npm packages each one ships or inlines, with versions
-(package.json files, bundler comments, sourcemaps, and the extension
-repository's lockfile at the released version, using
+It audits the extensions installed on a machine (or `.vsix` files): the npm
+packages each one ships in `node_modules/`, their OSV advisories, and whether
+the newest version on Open VSX still has them. Planned: the packages inlined
+into extensions' own bundles (bundler comments, sourcemaps, and the
+extension repository's lockfile at the released version, using
 [inlined-dependency-audit](https://github.com/Rootweave/inlined-dependency-audit)'s
-detection), their OSV advisories, and whether the newest version of the
-extension still ships an affected copy.
+detection) - the larger part, by the measurements below.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):
