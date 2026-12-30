@@ -32,7 +32,15 @@ npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix...          # the same for .vsix files, without installing them
+node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 ```
+
+For each extension with findings, the newest version on Open VSX is checked:
+which of the findings it still has (a copy of the package with one of the
+same advisories). Extensions only on Microsoft's Marketplace get no remedy
+(its terms limit the use of its offerings to Microsoft's products).
+The CycloneDX output was checked with osv-scanner 2 (`scan source -L`): it
+reports the same 19 packages for Live Server 5.7.10.
 
 Example (Live Server 5.7.10 from Open VSX, 2026-12-30): 292 shipped npm
 packages, 19 with OSV advisories (follow-redirects 1.14.9, js-yaml 3.14.1,
