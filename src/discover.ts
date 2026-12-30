@@ -64,7 +64,7 @@ export function extensionsIn (folder: string, editor: string, warnings: string[]
     const path = join(folder, entry)
     try { if (!statSync(path).isDirectory()) continue } catch { continue }
     const manifest = readJsonBom(join(path, 'package.json')) as { publisher?: unknown, name?: unknown, version?: unknown, __metadata?: { targetPlatform?: unknown, isPreReleaseVersion?: unknown } } | undefined
-    if (manifest === undefined) { warnings.push(`${path}: no readable package.json`); continue }
+    if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) { warnings.push(`${path}: no readable package.json`); continue }
     const { publisher, name, version } = manifest
     if (typeof publisher !== 'string' || typeof name !== 'string' || typeof version !== 'string') { warnings.push(`${path}: package.json without publisher, name or version`); continue }
     if (skip.has(`${publisher}.${name}-${version}`.toLowerCase())) continue

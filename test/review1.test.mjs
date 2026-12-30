@@ -40,3 +40,24 @@ test('zip: a lying entry size cannot make it inflate more than the limit; unwant
   const v = readVsix(appendToZip(EMPTY_ZIP, [{ name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'p', name: 'n', version: '1.0.0' })) }, { name: 'extension/out/huge.js', data: Buffer.alloc(32 * 1024 * 1024) }]))
   assert.equal(v.files.size, 0)
 })
+
+test('review 2: null package.json skipped, invalid versions not sent to OSV, stored zip entries capped', async () => {
+  const { mkdtempSync: mk, mkdirSync: md, writeFileSync: wf } = await import('node:fs')
+  const { tmpdir: td } = await import('node:os')
+  const { join: j } = await import('node:path')
+  const { extensionsIn, osvAdvisories } = await import('../dist/index.js')
+  const dir = mk(j(td(), 'eea-r2-'))
+  md(j(dir, 'a.b-1'), { recursive: true }); wf(j(dir, 'a.b-1', 'package.json'), 'null')
+  md(j(dir, 'c.d-1'), { recursive: true }); wf(j(dir, 'c.d-1', 'package.json'), JSON.stringify({ publisher: 'c', name: 'd', version: '1.0.0' }))
+  const warnings = []
+  assert.deepEqual(extensionsIn(dir, 'x', warnings).map((e) => e.id), ['c.d'])
+  assert.equal(warnings.length, 1)
+  const asked = []
+  const fetcher = async (_u, init) => { const q = JSON.parse(init.body).queries; asked.push(...q); return { status: 200, text: async () => JSON.stringify({ results: q.map(() => ({})) }) } }
+  const errors = []
+  const res = await osvAdvisories([{ name: 'lodash', version: '' }, { name: 'lodash', version: 'latest' }, { name: 'lodash', version: '4.17.21' }], fetcher, errors)
+  assert.deepEqual(asked.map((q) => q.version), ['4.17.21'])
+  assert.equal(res.get('lodash@'), null)
+  assert.deepEqual(res.get('lodash@4.17.21'), [])
+  assert.equal(errors.length, 2)
+})

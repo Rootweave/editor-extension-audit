@@ -209,7 +209,8 @@ export function* readZip (input: Uint8Array, limits: ReadLimits = {}): Generator
     }
     p += 46 + nameLength + extraLength + commentLength
     if (limits.want !== undefined && !limits.want(name)) continue
-    if (uncompressed > maxEntry) { limits.skipped?.push(name); continue }
+    // Stored entries are as long as their compressed size, whatever the stated size says.
+    if (uncompressed > maxEntry || (method === 0 && compressed > maxEntry)) { limits.skipped?.push(name); continue }
     if (zip.readUInt32LE(offset) !== 0x04034b50) throw new Error(`bad local header for ${name}`)
     const start = offset + 30 + zip.readUInt16LE(offset + 26) + zip.readUInt16LE(offset + 28)
     if (start + compressed > zip.length) throw new Error(`corrupt zip archive (${name} runs past the end)`)

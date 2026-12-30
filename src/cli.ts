@@ -30,7 +30,11 @@ async function main (argv: string[]): Promise<number> {
       const findings = v.shipped.flatMap((p) => { const ids = adv.get(`${p.name}@${p.version}`) ?? []; return ids.length > 0 ? [{ package: p.name, version: p.version, path: p.path, advisories: ids }] : [] })
       const notes: string[] = []
       const ext = { id: `${v.publisher}.${v.name}`.toLowerCase(), publisher: v.publisher, name: v.name, version: v.version, path: file, editor: 'vsix' }
-      const remedy = findings.length > 0 && !argv.includes('--no-remedy') ? await openVsxRemedy(ext, findings, globalThis.fetch as never, notes) : undefined
+      let remedy: Awaited<ReturnType<typeof openVsxRemedy>> | null | undefined
+      if (findings.length > 0 && !argv.includes('--no-remedy')) {
+        // Open VSX or its newer .vsix can fail (or be malformed): a note, and the other files still get audited.
+        try { remedy = await openVsxRemedy(ext, findings, globalThis.fetch as never, notes) } catch (e) { notes.push(`${ext.id}: ${e instanceof Error ? e.message : String(e)}`); remedy = null }
+      }
       results.push({ file, extension: ext, shipped: v.shipped.length, findings, ...(remedy !== undefined ? { remedy } : {}), notes })
       if (!argv.includes('--json')) {
         console.log(`${file}: ${ext.id}@${v.version}, ${v.shipped.length} shipped packages, ${findings.length} with advisories`)
