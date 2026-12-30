@@ -2,13 +2,30 @@
 // editor-extension-audit [list] [--home DIR] [--json]: the installed extensions and the npm packages they ship with OSV
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
-import { auditExtensions, installedExtensions } from './index.js'
+import { readFileSync } from 'node:fs'
+import { auditExtensions, installedExtensions, osvAdvisories, readVsix } from './index.js'
 
 async function main (argv: string[]): Promise<number> {
   const i = argv.indexOf('--home')
   const home = i >= 0 ? argv[i + 1] : undefined
   const warnings: string[] = []
   const found = installedExtensions(home, warnings)
+  if (argv[0] === 'vsix') {
+    // Extension packages (.vsix files): the npm packages each ships, with advisories.
+    let status = 0
+    for (const file of argv.slice(1).filter((a) => !a.startsWith('--'))) {
+      let v
+      try { v = readVsix(new Uint8Array(readFileSync(file))) } catch (e) { console.error(`${file}: ${e instanceof Error ? e.message : String(e)}`); status = 2; continue }
+      const errors: string[] = []
+      const adv = await osvAdvisories(v.shipped.map((p) => ({ name: p.name, version: p.version })), globalThis.fetch as never, errors)
+      if (errors.length > 0) { for (const e of errors) console.error(`warning: ${e}`); status = 2 }
+      const hits = v.shipped.filter((p) => (adv.get(`${p.name}@${p.version}`) ?? []).length > 0)
+      console.log(`${file}: ${v.publisher}.${v.name}@${v.version}, ${v.shipped.length} shipped packages, ${hits.length} with advisories`)
+      for (const p of hits) console.log(`  ${p.name}@${p.version} (${p.path}): ${(adv.get(`${p.name}@${p.version}`) ?? []).join(', ')}`)
+      if (hits.length > 0 && status === 0) status = 1
+    }
+    return status
+  }
   if (argv[0] === 'list') {
     for (const w of warnings) console.error(`warning: ${w}`)
     if (argv.includes('--json')) console.log(JSON.stringify(found, null, 1))

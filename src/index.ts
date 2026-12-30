@@ -4,3 +4,4 @@ export { EDITOR_FOLDERS, extensionsIn, installedExtensions, type Extension } fro
 export { shippedPackages, type ShippedPackage } from './shipped.js'
 export { auditExtensions, type AuditResult, type ExtensionFinding, type ExtensionResult } from './audit.js'
 export { osvAdvisories, type Fetcher } from './osv.js'
+export { readVsix, type VsixContents } from './vsix.js'
