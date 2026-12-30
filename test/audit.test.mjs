@@ -39,3 +39,15 @@ test('remedy: the newest Open VSX version, and which affected packages it still 
   // send 0.19.0 has another advisory, not GHSA-x: fixed for this finding; ms is gone.
   assert.deepEqual(r.extensions[0].remedy, { latest: '5.8.0', registry: 'open-vsx', stillAffected: [] })
 })
+
+test('CycloneDX: one component per extension, shipped packages nested, vulnerabilities by ref', async () => {
+  const { toCycloneDX, shippedPackages } = await import('../dist/index.js')
+  const ok = async (url, init) => ({ status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.package.name === 'send' ? { vulns: [{ id: 'GHSA-send' }] } : {})) }) })
+  const exts = installedExtensions(home)
+  const r = await auditExtensions(exts, { fetch: ok, remedy: false })
+  const bom = toCycloneDX(r, new Map(exts.map((e) => [e.path, shippedPackages(e.path)])), '0')
+  assert.equal(bom.components.length, 1)
+  assert.equal(bom.components[0].components.length, 3)
+  assert.deepEqual(bom.vulnerabilities.map((v) => v.id), ['GHSA-send'])
+  assert.ok(bom.components[0].components.some((c) => c['bom-ref'] === bom.vulnerabilities[0].affects[0].ref))
+})

@@ -6,3 +6,4 @@ export { auditExtensions, type AuditResult, type ExtensionFinding, type Extensio
 export { osvAdvisories, type Fetcher } from './osv.js'
 export { readVsix, type VsixContents } from './vsix.js'
 export { openVsxRemedy, type Remedy } from './remedy.js'
+export { toCycloneDX } from './cyclonedx.js'

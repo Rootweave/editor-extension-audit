@@ -3,7 +3,7 @@
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
 import { readFileSync } from 'node:fs'
-import { auditExtensions, installedExtensions, osvAdvisories, readVsix } from './index.js'
+import { auditExtensions, installedExtensions, osvAdvisories, readVsix, shippedPackages, toCycloneDX } from './index.js'
 
 async function main (argv: string[]): Promise<number> {
   const i = argv.indexOf('--home')
@@ -34,7 +34,11 @@ async function main (argv: string[]): Promise<number> {
   }
   const result = await auditExtensions(found, { remedy: !argv.includes('--no-remedy') })
   for (const w of [...warnings, ...result.warnings]) console.error(`warning: ${w}`)
-  if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
+  if (argv.includes('--cyclonedx')) {
+    let version = '0.0.0'
+    try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}
+    console.log(JSON.stringify(toCycloneDX(result, new Map(found.map((e) => [e.path, shippedPackages(e.path)])), version), null, 1))
+  } else if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
   else {
     for (const r of result.extensions) {
       if (r.findings.length === 0) continue
