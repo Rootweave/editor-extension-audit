@@ -18,11 +18,26 @@ extension still ships an affected copy.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, exact versions from the
-files only): 19 inline npm packages, 6 ship packages, and 6 contain versions
-with OSV advisories - Cline (@babel/core 7.29.0), Quarto, GitLab Workflow and
+files only; shipped packages counted from top-level node_modules only, so
+lower than the tool reports): 19 inline npm packages, 6 ship packages, and 6
+contain versions with OSV advisories - Cline (@babel/core 7.29.0), Quarto, GitLab Workflow and
 Google's Data Cloud extension (dompurify), basedpyright (minimatch, semver,
 brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 `node_modules/`).
+
+## On `main` so far
+
+```
+npm ci && npm run build
+node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
+node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
+node dist/cli.js vsix FILE.vsix...          # the same for .vsix files, without installing them
+```
+
+Example (Live Server 5.7.10 from Open VSX, 2026-12-30): 292 shipped npm
+packages, 19 with OSV advisories (follow-redirects 1.14.9, js-yaml 3.14.1,
+braces 3.0.2, ajv 4.11.8, ...). Inlined packages (bundled into an
+extension's own files) are not reported yet.
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
