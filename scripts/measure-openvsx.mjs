@@ -3,8 +3,8 @@
 // Usage: node scripts/measure-openvsx.mjs N OUT.jsonl  (imports sibling checkouts of inlined-dependency-audit and
 // inlined-dependency-advisories, built)
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
-import { detectInlined, osvAdvisories } from '/workspace/inlined-dependency-audit/dist/index.js'
-import { readZip } from '/workspace/inlined-dependency-advisories/dist/zip.js'
+import { detectInlined, osvAdvisories } from '../../inlined-dependency-audit/dist/index.js'
+import { readZip } from '../dist/zip.js'
 
 const [n, out] = process.argv.slice(2)
 const done = new Set(existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).id) : [])
