@@ -58,3 +58,9 @@ test('discovery: VSCODE_EXTENSIONS, else VSCODE_PORTABLE/extensions, as VS Code 
   assert.deepEqual(ids({ VSCODE_EXTENSIONS: join(home, '.vscode/extensions') }), ['vscode:c.d'])
   assert.deepEqual(ids(undefined), ['vscode:c.d'])
 })
+
+test('discovery: Positron and OpenVSCode Server folders', () => {
+  const home = mkdtempSync(join(tmpdir(), 'eea-'))
+  for (const [rel, n] of [['.positron/extensions', 'p'], ['.openvscode-server/extensions', 'o']]) { mkdirSync(join(home, rel, `x.${n}-1.0.0`), { recursive: true }); writeFileSync(join(home, rel, `x.${n}-1.0.0`, 'package.json'), JSON.stringify({ publisher: 'x', name: n, version: '1.0.0' })) }
+  assert.deepEqual(installedExtensions(home).map((e) => `${e.editor}:${e.id}`), ['positron:x.p', 'openvscode-server:x.o'])
+})

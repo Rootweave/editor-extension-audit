@@ -36,7 +36,7 @@ node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions wit
 ```
 
 Installed extensions are found in the folders of VS Code, Insiders, Cursor,
-Windsurf, VSCodium and their remote servers (also Codespaces), and in the
+Windsurf, VSCodium, Positron, OpenVSCode Server and their remote servers (also Codespaces), and in the
 folder that `VSCODE_EXTENSIONS` (else `VSCODE_PORTABLE`, for portable
 installs) names, as VS Code reads them (not with `--home`); using
 `extensions.json` where the editor keeps it and skipping folders marked

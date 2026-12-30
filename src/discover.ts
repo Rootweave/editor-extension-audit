@@ -34,7 +34,11 @@ export const EDITOR_FOLDERS: Array<[string, string]> = [
   ['vscodium-server', '.vscodium-server/extensions'],
   ['cursor-server', '.cursor-server/extensions'],
   ['windsurf-server', '.windsurf-server/extensions'],
-  ['code-server', '.local/share/code-server/extensions']
+  ['code-server', '.local/share/code-server/extensions'],
+  // dataFolderName / serverDataFolderName from the forks' product.json (checked 2026-12-30).
+  ['positron', '.positron/extensions'],
+  ['positron-server', '.positron-server/extensions'],
+  ['openvscode-server', '.openvscode-server/extensions']
 ]
 
 const readJson = (file: string): unknown => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return undefined } }
