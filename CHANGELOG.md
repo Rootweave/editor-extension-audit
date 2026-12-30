@@ -7,5 +7,7 @@
 - The npm packages each extension ships (every node_modules, nested and scoped; no symbolic links followed) with OSV
   advisories; `.vsix` files without unpacking (limits against zip bombs).
 - Remedies: the newest stable Open VSX version for the installed platform, and which findings it fixes, no longer
-  ships, or still has.
+  ships, still has, or ships with other advisories (unknown, not "none", when Open VSX lists too many newer versions).
+- Untrusted extension files: only npm names and semver versions are looked up, control characters are not printed,
+  malformed manifests are skipped with a warning.
 - CycloneDX 1.6 output (extensions with their packages nested).
