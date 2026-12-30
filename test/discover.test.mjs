@@ -19,3 +19,14 @@ test('installed extensions of several editors; obsolete folders and broken manif
   assert.deepEqual(found.map((e) => `${e.editor}:${e.id}@${e.version}`), ['vscode:ms-python.python@2026.14.0', 'cursor:gitlab.gitlab-workflow@7.11.1'])
   assert.equal(warnings.length, 2)
 })
+
+test('discovery: .obsolete without case, extensions.json lists what is installed', () => {
+  const home = mkdtempSync(join(tmpdir(), 'eea-'))
+  const ext = (dir, manifest) => { mkdirSync(join(home, '.vscode/extensions', dir), { recursive: true }); writeFileSync(join(home, '.vscode/extensions', dir, 'package.json'), JSON.stringify(manifest)) }
+  ext('GitLab.gitlab-workflow-3.0.0', { publisher: 'GitLab', name: 'gitlab-workflow', version: '3.0.0' })
+  ext('gitlab.gitlab-workflow-7.11.1', { publisher: 'GitLab', name: 'gitlab-workflow', version: '7.11.1' })
+  ext('old.leftover-1.0.0', { publisher: 'old', name: 'leftover', version: '1.0.0' })
+  writeFileSync(join(home, '.vscode/extensions', '.obsolete'), JSON.stringify({ 'gitlab.gitlab-workflow-3.0.0': true }))
+  writeFileSync(join(home, '.vscode/extensions', 'extensions.json'), JSON.stringify([{ identifier: { id: 'gitlab.gitlab-workflow' }, relativeLocation: 'gitlab.gitlab-workflow-7.11.1' }]))
+  assert.deepEqual(installedExtensions(home).map((e) => `${e.id}@${e.version}`), ['gitlab.gitlab-workflow@7.11.1'])
+})

@@ -28,7 +28,7 @@ export async function auditExtensions (extensions: Extension[], options: { fetch
   if (options.remedy !== false) {
     for (const r of results) {
       if (r.findings.length === 0) continue
-      try { r.remedy = await openVsxRemedy(r.extension.publisher, r.extension.name, r.extension.version, r.findings.map((f) => ({ package: f.package, version: f.version, advisories: f.advisories })), fetcher, notes, options.bytes) } catch (e) { notes.push(`${r.extension.id}: ${e instanceof Error ? e.message : String(e)}`); r.remedy = null }
+      try { r.remedy = await openVsxRemedy(r.extension, r.findings.map((f) => ({ package: f.package, version: f.version, advisories: f.advisories })), fetcher, notes, options.bytes) } catch (e) { notes.push(`${r.extension.id}: ${e instanceof Error ? e.message : String(e)}`); r.remedy = null }
     }
   }
   return { extensions: results, warnings: [...warnings, ...errors], notes, incomplete: errors.length > 0 }

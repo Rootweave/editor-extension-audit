@@ -2,20 +2,26 @@
 // editor-extension-audit [list] [--home DIR] [--json]: the installed extensions and the npm packages they ship with OSV
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
-import { readFileSync } from 'node:fs'
-import { auditExtensions, installedExtensions, osvAdvisories, readVsix, shippedPackages, toCycloneDX } from './index.js'
+import { existsSync, readFileSync } from 'node:fs'
+import { auditExtensions, extensionsIn, installedExtensions, osvAdvisories, readVsix, shippedPackages, toCycloneDX } from './index.js'
 
 async function main (argv: string[]): Promise<number> {
   const i = argv.indexOf('--home')
   const home = i >= 0 ? argv[i + 1] : undefined
+  const d = argv.indexOf('--extensions-dir')
   const warnings: string[] = []
-  const found = installedExtensions(home, warnings)
+  // --extensions-dir: one folder (portable installs, --extensions-dir of the editor); else every editor under home.
+  if (d >= 0 && (argv[d + 1] === undefined || !existsSync(argv[d + 1] as string))) { console.error(`editor-extension-audit: no folder ${argv[d + 1] ?? ''}`); return 2 }
+  if (home !== undefined && !existsSync(home)) { console.error(`editor-extension-audit: no folder ${home}`); return 2 }
+  const found = d >= 0 ? extensionsIn(argv[d + 1] as string, 'custom', warnings) : installedExtensions(home, warnings)
   if (argv[0] === 'vsix') {
     // Extension packages (.vsix files): the npm packages each ships, with advisories.
     let status = 0
     for (const file of argv.slice(1).filter((a) => !a.startsWith('--'))) {
       let v
-      try { v = readVsix(new Uint8Array(readFileSync(file))) } catch (e) { console.error(`${file}: ${e instanceof Error ? e.message : String(e)}`); status = 2; continue }
+      const vw: string[] = []
+      try { v = readVsix(new Uint8Array(readFileSync(file)), vw) } catch (e) { console.error(`${file}: ${e instanceof Error ? e.message : String(e)}`); status = 2; continue }
+      for (const w of vw) console.error(`warning: ${file}: ${w}`)
       const errors: string[] = []
       const adv = await osvAdvisories(v.shipped.map((p) => ({ name: p.name, version: p.version })), globalThis.fetch as never, errors)
       if (errors.length > 0) { for (const e of errors) console.error(`warning: ${e}`); status = 2 }
@@ -34,6 +40,7 @@ async function main (argv: string[]): Promise<number> {
   }
   const result = await auditExtensions(found, { remedy: !argv.includes('--no-remedy') })
   for (const w of [...warnings, ...result.warnings]) console.error(`warning: ${w}`)
+  if (result.notes.length > 0) console.error(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (remedies that could not be determined; see "notes" in --json)`)
   if (argv.includes('--cyclonedx')) {
     let version = '0.0.0'
     try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}
@@ -45,10 +52,10 @@ async function main (argv: string[]): Promise<number> {
       console.log(`${r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
       for (const f of r.findings) console.log(`  ${f.package}@${f.version} (${f.path}): ${f.advisories.join(', ')}`)
       if (r.remedy) {
-        const fixed = r.findings.length - r.remedy.stillAffected.length
-        console.log(r.remedy.latest === r.extension.version
-          ? `  -> ${r.extension.version} is the newest version on Open VSX; no fix released`
-          : `  -> newest on Open VSX: ${r.remedy.latest} (${fixed} of ${r.findings.length} fixed there; still affected: ${r.remedy.stillAffected.join(', ') || 'none'})`)
+        const m = r.remedy
+        console.log(m.newer === null
+          ? `  -> no newer ${r.extension.preRelease === true ? '' : 'stable '}version on Open VSX`
+          : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}`)
       }
     }
     console.log(`${found.length} extensions; ${result.extensions.filter((r) => r.findings.length > 0).length} ship npm packages with advisories.`)

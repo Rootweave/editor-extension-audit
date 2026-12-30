@@ -1,51 +1,100 @@
-// What to update to: the newest version of an extension on Open VSX (its public API), and which of the packages with
-// advisories that version still ships. Extensions not on Open VSX (most of Microsoft's) have no remedy here yet.
+// What to update to: the newest stable version of an extension on Open VSX (its public API) for the installed build's
+// platform (a pre-release only if the installed one is one), and what happens there to each finding: still affected
+// (a copy of the package with one of the same advisories), no longer shipped, or fixed. Extensions only on Microsoft's
+// Marketplace have no remedy here (its terms limit the use of its offerings to Microsoft's products).
+import type { Extension } from './discover.js'
 import { readVsix } from './vsix.js'
 import { osvAdvisories, type Fetcher } from './osv.js'
 
 export interface Remedy {
-  /** The newest version on Open VSX, and where it came from. */
-  latest: string
+  /** The newest version on Open VSX (stable unless the installed one is a pre-release); null if none is newer. */
+  newer: string | null
   registry: 'open-vsx'
-  /**
-   * The findings (name@version as installed) that the newest version still has: a copy of the package (any version)
-   * with one of the same advisories.
-   */
+  /** Open VSX marks the namespace as verified (its owner proved control of it). */
+  verified: boolean
   stillAffected: string[]
+  notShipped: string[]
+  fixed: string[]
 }
 
 const SAFE = /^[A-Za-z0-9][\w.-]{0,127}$/
 
 export type BytesFetcher = (url: string) => Promise<Uint8Array | null>
 
+const MAX_VSIX = 300 * 1024 * 1024
 const defaultBytes: BytesFetcher = async (url) => {
   const res = await fetch(url, { headers: { 'user-agent': 'editor-extension-audit' } })
-  if (!res.ok) return null
-  const len = Number(res.headers.get('content-length') ?? 0)
-  if (len > 300 * 1024 * 1024) return null
-  return new Uint8Array(await res.arrayBuffer())
+  if (!res.ok || res.body === null) return null
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length
+    if (size > MAX_VSIX) return null
+    chunks.push(chunk)
+  }
+  return new Uint8Array(Buffer.concat(chunks))
 }
 
-/** Null if the extension is not on Open VSX or its newest version cannot be read (reason in `notes`). */
-export async function openVsxRemedy (publisher: string, name: string, version: string, affected: Array<{ package: string, version: string, advisories: string[] }>, fetcher: Fetcher, notes: string[], bytes: BytesFetcher = defaultBytes): Promise<Remedy | null> {
-  const ids = (f: { package: string, version: string }): string => `${f.package}@${f.version}`
-  if (!SAFE.test(publisher) || !SAFE.test(name)) return null
-  const res = await fetcher(`https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}`)
-  if (res.status === 404) { notes.push(`${publisher}.${name}: not on Open VSX`); return null }
-  if (res.status !== 200) { notes.push(`${publisher}.${name}: Open VSX HTTP ${res.status}`); return null }
-  let meta: { version?: unknown, files?: { download?: unknown } }
-  try { meta = JSON.parse(await res.text()) } catch { notes.push(`${publisher}.${name}: Open VSX answer not JSON`); return null }
-  const latest = meta.version
+/** SemVer precedence (build metadata ignored). */
+export function compareVersions (a: string, b: string): number {
+  const [ca = '', pra] = a.split('+')[0]?.split(/-(.*)/s) ?? []
+  const [cb = '', prb] = b.split('+')[0]?.split(/-(.*)/s) ?? []
+  const pa = ca.split('.').map(Number); const pb = cb.split('.').map(Number)
+  for (let i = 0; i < 3; i++) { const d = (pa[i] ?? 0) - (pb[i] ?? 0); if (d !== 0) return d }
+  if (pra === undefined || prb === undefined) return pra === prb ? 0 : pra === undefined ? 1 : -1
+  return pra < prb ? -1 : pra > prb ? 1 : 0
+}
+
+type Meta = { version?: unknown, preRelease?: unknown, verified?: unknown, files?: { download?: unknown } }
+
+/** Null if the extension is not on Open VSX or what is there cannot be read (reason in `notes`). */
+export async function openVsxRemedy (ext: Extension, affected: Array<{ package: string, version: string, advisories: string[] }>, fetcher: Fetcher, notes: string[], bytes: BytesFetcher = defaultBytes): Promise<Remedy | null> {
+  const { publisher, name } = ext
+  if (!SAFE.test(publisher) || !SAFE.test(name) || (ext.targetPlatform !== undefined && !SAFE.test(ext.targetPlatform))) return null
+  const base = `https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}`
+  const at = (version: string): string => `${base}/${ext.targetPlatform !== undefined ? `${encodeURIComponent(ext.targetPlatform)}/` : ''}${encodeURIComponent(version)}`
+  const getJson = async (url: string): Promise<{ status: number, body: unknown }> => {
+    const res = await fetcher(url)
+    if (res.status !== 200) return { status: res.status, body: undefined }
+    try { return { status: 200, body: JSON.parse(await res.text()) } } catch { return { status: 0, body: undefined } }
+  }
+  const list = await getJson(`${base}/versions?size=50`)
+  if (list.status === 404) { notes.push(`${ext.id}: not on Open VSX`); return null }
+  const versions = Object.keys((list.body as { versions?: Record<string, unknown> } | undefined)?.versions ?? {})
+  if (list.status !== 200 || versions.length === 0) { notes.push(`${ext.id}: Open VSX versions not read (HTTP ${list.status})`); return null }
+  // Newest first; the first newer one that is stable (or any, for an installed pre-release) and built for this platform.
+  let meta: Meta | null = null
+  let verified = false
+  let probes = 0
+  for (const v of versions.filter((x) => compareVersions(x, ext.version) > 0).sort((a, b) => compareVersions(b, a))) {
+    if (++probes > 15) { notes.push(`${ext.id}: no stable newer version among the 15 newest on Open VSX`); break }
+    const m = await getJson(at(v))
+    if (m.status === 404) continue
+    if (m.status !== 200) { notes.push(`${ext.id}@${v}: Open VSX HTTP ${m.status}`); return null }
+    const mm = m.body as Meta
+    verified = mm.verified === true
+    if (mm.preRelease === true && ext.preRelease !== true) continue
+    meta = mm
+    break
+  }
+  if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map((f) => `${f.package}@${f.version}`), notShipped: [], fixed: [] }
+  const newer = String(meta.version)
   const url = meta.files?.download
-  if (typeof latest !== 'string' || typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { notes.push(`${publisher}.${name}: no download on Open VSX`); return null }
-  if (latest === version) return { latest, registry: 'open-vsx', stillAffected: affected.map(ids) }
+  if (typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { notes.push(`${ext.id}@${newer}: no download on Open VSX`); return null }
   const vsix = await bytes(url)
-  if (vsix === null) { notes.push(`${publisher}.${name}@${latest}: .vsix not read`); return null }
+  if (vsix === null) { notes.push(`${ext.id}@${newer}: .vsix not read`); return null }
   const names = new Set(affected.map((f) => f.package))
   const copies = readVsix(vsix, notes).shipped.filter((p) => names.has(p.name))
   const errors: string[] = []
   const adv = await osvAdvisories(copies.map((p) => ({ name: p.name, version: p.version })), fetcher, errors)
-  if (errors.length > 0) { notes.push(...errors.map((e) => `${publisher}.${name}@${latest}: ${e}`)); return null }
-  const still = affected.filter((f) => copies.some((p) => p.name === f.package && (adv.get(`${p.name}@${p.version}`) ?? []).some((a) => f.advisories.includes(a))))
-  return { latest, registry: 'open-vsx', stillAffected: still.map(ids) }
+  if (errors.length > 0) { notes.push(...errors.map((e) => `${ext.id}@${newer}: ${e}`)); return null }
+  const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], notShipped: [], fixed: [] }
+  for (const f of affected) {
+    const mine = copies.filter((p) => p.name === f.package)
+    const key = `${f.package}@${f.version}`
+    if (mine.length === 0) out.notShipped.push(key)
+    else if (mine.some((p) => (adv.get(`${p.name}@${p.version}`) ?? []).some((a) => f.advisories.includes(a)))) out.stillAffected.push(key)
+    else out.fixed.push(key)
+  }
+  return out
 }

@@ -164,8 +164,24 @@ export function appendToZip (input: Uint8Array, add: Array<{ name: string, data:
   return Buffer.concat([...local, ...central, ...tail])
 }
 
-/** The entries of a zip archive (stored or deflated), as name and content. */
-export function* readZip (input: Uint8Array): Generator<{ name: string, data: Uint8Array }> {
+export interface ReadLimits {
+  /** Only entries whose name this accepts are decompressed (others are skipped). */
+  want?: (name: string) => boolean
+  /** An entry larger than this (decompressed) is skipped and reported in `skipped`. */
+  maxEntry?: number
+  /** All entries together: beyond this, reading stops with an error. */
+  maxTotal?: number
+  skipped?: string[]
+}
+
+/**
+ * The entries of a zip archive (stored or deflated), as name and content. Untrusted archives: with `limits`, only
+ * wanted entries are decompressed, each at most `maxEntry` bytes (also when its stated size lies), all at most
+ * `maxTotal`.
+ */
+export function* readZip (input: Uint8Array, limits: ReadLimits = {}): Generator<{ name: string, data: Uint8Array }> {
+  const maxEntry = limits.maxEntry ?? 64 * 1024 * 1024
+  let total = 0
   const zip = Buffer.from(input.buffer, input.byteOffset, input.byteLength)
   const { entries, cdOffset } = findEnd(zip)
   let p = cdOffset
@@ -191,13 +207,21 @@ export function* readZip (input: Uint8Array): Generator<{ name: string, data: Ui
       }
       e += 4 + size
     }
+    p += 46 + nameLength + extraLength + commentLength
+    if (limits.want !== undefined && !limits.want(name)) continue
+    if (uncompressed > maxEntry) { limits.skipped?.push(name); continue }
     if (zip.readUInt32LE(offset) !== 0x04034b50) throw new Error(`bad local header for ${name}`)
     const start = offset + 30 + zip.readUInt16LE(offset + 26) + zip.readUInt16LE(offset + 28)
     if (start + compressed > zip.length) throw new Error(`corrupt zip archive (${name} runs past the end)`)
     const raw = zip.subarray(start, start + compressed)
-    if (method === 0) yield { name, data: raw }
-    else if (method === 8) yield { name, data: inflateRawSync(raw) }
-    else throw new Error(`unsupported compression method ${method} for ${name}`)
-    p += 46 + nameLength + extraLength + commentLength
+    let data: Uint8Array
+    if (method === 0) data = raw
+    else if (method === 8) {
+      // maxOutputLength: a stated size that lies (a zip bomb) cannot make it inflate more.
+      try { data = inflateRawSync(raw, { maxOutputLength: maxEntry }) } catch { limits.skipped?.push(name); continue }
+    } else throw new Error(`unsupported compression method ${method} for ${name}`)
+    total += data.length
+    if (limits.maxTotal !== undefined && total > limits.maxTotal) throw new Error(`more than ${limits.maxTotal} bytes decompressed; not read further`)
+    yield { name, data }
   }
 }

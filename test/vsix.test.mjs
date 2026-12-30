@@ -19,6 +19,6 @@ test('readVsix: manifest, shipped package roots (nested, scoped), own files; not
   const v = readVsix(zip)
   assert.deepEqual([v.publisher, v.name, v.version], ['ritwickdey', 'LiveServer', '5.7.10'])
   assert.deepEqual(v.shipped.map((p) => `${p.path}=${p.name}@${p.version}`), ['node_modules/@s/x=@s/x@1.0.0', 'node_modules/send=send@0.17.2', 'node_modules/send/node_modules/ms=ms@2.1.1'])
-  assert.deepEqual([...v.files.keys()], ['out/extension.js'])
+  assert.equal(v.files.size, 0)
   assert.throws(() => readVsix(appendToZip(EMPTY_ZIP, [entry('a.txt', 'x')])), /not an extension/)
 })

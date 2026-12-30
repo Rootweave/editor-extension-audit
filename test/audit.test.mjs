@@ -26,18 +26,23 @@ test('audit: OSV findings per extension; a failed OSV answer is incomplete', asy
   assert.equal((await auditExtensions(installedExtensions(home), { fetch: bad, remedy: false })).incomplete, true)
 })
 
-test('remedy: the newest Open VSX version, and which affected packages it still ships', async () => {
+test('remedy: the newest stable Open VSX version for the platform; fixed / no longer shipped / still affected', async () => {
   const { appendToZip, EMPTY_ZIP } = await import('../dist/zip.js')
   const vsix = appendToZip(EMPTY_ZIP, [
     { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'ritwickdey', name: 'LiveServer', version: '5.8.0' })) },
-    { name: 'extension/node_modules/send/package.json', data: Buffer.from(JSON.stringify({ name: 'send', version: '0.19.0' })) }
+    { name: 'extension/node_modules/send/package.json', data: Buffer.from(JSON.stringify({ name: 'send', version: '0.19.0' })) },
+    { name: 'extension/node_modules/@scope/x/package.json', data: Buffer.from(JSON.stringify({ name: '@scope/x', version: '1.0.0' })) }
   ])
-  const fetch = async (url, init) => url.endsWith('querybatch')
-    ? { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.version === '0.17.2' || q.package.name === 'ms' ? { vulns: [{ id: 'GHSA-x' }] } : q.version === '0.19.0' ? { vulns: [{ id: 'GHSA-other' }] } : {})) }) }
-    : url === 'https://open-vsx.org/api/ritwickdey/LiveServer' ? { status: 200, text: async () => JSON.stringify({ version: '5.8.0', files: { download: 'https://open-vsx.org/api/ritwickdey/LiveServer/5.8.0/file/x.vsix' } }) } : { status: 404, text: async () => '' }
+  const base = 'https://open-vsx.org/api/ritwickdey/LiveServer'
+  const fetch = async (url, init) => {
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.version === '0.17.2' || q.package.name === 'ms' || q.package.name === '@scope/x' ? { vulns: [{ id: 'GHSA-x' }] } : q.version === '0.19.0' ? { vulns: [{ id: 'GHSA-other' }] } : {})) }) }
+    if (url === `${base}/versions?size=50`) return { status: 200, text: async () => JSON.stringify({ versions: { '5.9.0': '', '5.8.0': '', '5.7.10': '', '5.0.0': '' } }) }
+    if (url === `${base}/5.9.0`) return { status: 200, text: async () => JSON.stringify({ version: '5.9.0', preRelease: true }) }
+    if (url === `${base}/5.8.0`) return { status: 200, text: async () => JSON.stringify({ version: '5.8.0', verified: true, files: { download: `${base}/5.8.0/file/x.vsix` } }) }
+    return { status: 404, text: async () => '' }
+  }
   const r = await auditExtensions(installedExtensions(home), { fetch, bytes: async () => vsix })
-  // send 0.19.0 has another advisory, not GHSA-x: fixed for this finding; ms is gone.
-  assert.deepEqual(r.extensions[0].remedy, { latest: '5.8.0', registry: 'open-vsx', stillAffected: [] })
+  assert.deepEqual(r.extensions[0].remedy, { newer: '5.8.0', registry: 'open-vsx', verified: true, stillAffected: ['@scope/x@1.0.0'], notShipped: ['ms@2.1.1'], fixed: ['send@0.17.2'] })
 })
 
 test('CycloneDX: one component per extension, shipped packages nested, vulnerabilities by ref', async () => {

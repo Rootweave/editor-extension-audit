@@ -17,10 +17,9 @@ detection), their OSV advisories, and whether the newest version of the
 extension still ships an affected copy.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
-`docs/measurements/openvsx-top60-2026-12-30.jsonl`, exact versions from the
-files only; shipped packages counted from top-level node_modules only, so
-lower than the tool reports): 19 inline npm packages, 6 ship packages, and 6
-contain versions with OSV advisories - Cline (@babel/core 7.29.0), Quarto, GitLab Workflow and
+`docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):
+19 name inlined npm packages in their bundles (9 with exact versions), 6
+ship packages, and 6 contain versions with OSV advisories - Cline (@babel/core 7.29.0), Quarto, GitLab Workflow and
 Google's Data Cloud extension (dompurify), basedpyright (minimatch, semver,
 brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 `node_modules/`).
@@ -31,13 +30,20 @@ brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
-node dist/cli.js vsix FILE.vsix...          # the same for .vsix files, without installing them
+node dist/cli.js vsix FILE.vsix...          # shipped packages with advisories in .vsix files (text only, no remedy)
+node dist/cli.js --extensions-dir DIR       # one extensions folder (portable installs, an editor's --extensions-dir)
 node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 ```
 
-For each extension with findings, the newest version on Open VSX is checked:
-which of the findings it still has (a copy of the package with one of the
-same advisories). Extensions only on Microsoft's Marketplace get no remedy
+Installed extensions are found in the folders of VS Code, Insiders, Cursor,
+Windsurf, VSCodium and their remote servers (also Codespaces), using
+`extensions.json` where the editor keeps it and skipping folders marked
+obsolete; shipped packages are read from every `node_modules` in an
+extension (also `server/` and `client/`), without following symbolic links.
+For each extension with findings, the newest stable version on Open VSX for
+the installed build's platform is checked (a pre-release only if the
+installed one is): each finding is fixed there, no longer shipped, or still
+affected (a copy of the package with one of the same advisories). Extensions only on Microsoft's Marketplace get no remedy
 (its terms limit the use of its offerings to Microsoft's products).
 The CycloneDX output was checked with osv-scanner 2 (`scan source -L`): it
 reports the same 19 packages for Live Server 5.7.10.

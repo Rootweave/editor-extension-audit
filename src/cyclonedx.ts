@@ -14,16 +14,17 @@ export function toCycloneDX (result: AuditResult, shipped: Map<string, ShippedPa
   const components = result.extensions.map((r) => {
     const e = r.extension
     const host = unique(`ext:${e.editor}:${e.id}@${e.version}`)
-    const refs = new Map<string, string>()
+    const refs = new Map<string, string[]>()
     const nested = (shipped.get(e.path) ?? []).map((p) => {
       const ref = unique(`${host}#${p.path}`)
-      refs.set(`${p.name}@${p.version}`, ref)
+      refs.set(`${p.name}@${p.version}`, [...(refs.get(`${p.name}@${p.version}`) ?? []), ref])
       return { type: 'library', 'bom-ref': ref, name: p.name, version: p.version, purl: purl(p.name, p.version), properties: [{ name: 'eea:path', value: p.path }] }
     })
     for (const f of r.findings) {
-      const ref = refs.get(`${f.package}@${f.version}`)
-      if (ref === undefined) continue
-      for (const id of f.advisories) { const s = vulns.get(id) ?? new Set<string>(); s.add(ref); vulns.set(id, s) }
+      // Every copy of that version (one name@version can be shipped at several paths).
+      for (const ref of refs.get(`${f.package}@${f.version}`) ?? []) {
+        for (const id of f.advisories) { const s = vulns.get(id) ?? new Set<string>(); s.add(ref); vulns.set(id, s) }
+      }
     }
     return {
       type: 'application',
