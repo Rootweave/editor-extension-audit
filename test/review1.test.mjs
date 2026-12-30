@@ -79,3 +79,15 @@ test('review 2: control characters from package.json are not printed raw', async
   assert.match(r.stdout, /x\.y@1\.0\.0\?\[2K\?HIDDEN/)
   assert.doesNotMatch(r.stdout, /\u001b|\r/)
 })
+
+test('review 2: a stored zip entry larger than maxEntry is skipped even when its stated size is small', () => {
+  const zip = Buffer.from(appendToZip(EMPTY_ZIP, [{ name: 'big.json', data: Buffer.alloc(5000, 32) }, { name: 'small.json', data: Buffer.from('{}') }]))
+  // Central directory: the stated uncompressed size of big.json (offset 24 of its header) says 10 bytes.
+  const cd = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+  assert.equal(zip.toString('utf8', cd + 46, cd + 46 + 8), 'big.json')
+  zip.writeUInt32LE(10, cd + 24)
+  const skipped = []
+  const names = [...readZip(zip, { maxEntry: 1000, skipped })].map((e) => e.name)
+  assert.deepEqual(names, ['small.json'])
+  assert.deepEqual(skipped, ['big.json'])
+})
