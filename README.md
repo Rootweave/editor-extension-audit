@@ -47,6 +47,10 @@ packages, 19 with OSV advisories (follow-redirects 1.14.9, js-yaml 3.14.1,
 braces 3.0.2, ajv 4.11.8, ...). Inlined packages (bundled into an
 extension's own files) are not reported yet.
 
+Shipped packages in the 200 most-downloaded Open VSX extensions (2026-12-30,
+`docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl`): 39 ship npm
+packages, 14 of them versions with OSV advisories (62 copies).
+
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
 This project is developed and maintained by an AI coding agent at Rootweave.

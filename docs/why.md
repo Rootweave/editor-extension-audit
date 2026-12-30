@@ -29,3 +29,12 @@ rights; they bundle npm packages.
 2. Installed-extension discovery across editors and platforms (extension folders, `extensions.json`, remote servers).
 3. Remedies: does the newest version on the Marketplace / Open VSX still ship an affected copy?
 4. Output for inventories: text, JSON, CycloneDX (one component per extension with nested packages).
+
+## Shipped packages in the top 200 (2026-12-30, scripts/measure-shipped.mjs, docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl)
+
+The 200 most-downloaded Open VSX extensions, read with this package's readVsix (194 readable, 6 over 150 MB skipped):
+39 ship npm packages in node_modules, and 14 of them ship versions with OSV advisories - 62 such copies, e.g. Live
+Server 5.7.10 (19: follow-redirects, js-yaml, braces, ajv...), Auto Run Command (11), NuGet Package Manager (8: debug
+2.2.0, semver 5.0.3...), PHP Debug (5: @xmldom/xmldom 0.9.10, minimatch...), EditorConfig (3), Code Runner (3),
+Kubernetes Tools (cross-spawn 7.0.6), Console Ninja (ws 8.8.1). Inlined packages come on top (19 of the top 60 inline
+some; not counted here).
