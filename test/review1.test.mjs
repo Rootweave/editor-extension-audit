@@ -69,3 +69,13 @@ test('review 2: semver pre-release precedence', async () => {
   assert.ok(c('1.0.0-1', '1.0.0-a') < 0)
   assert.ok(c('1.0.0', '1.0.0-rc.1') > 0)
 })
+
+test('review 2: control characters from package.json are not printed raw', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const dir = mkdtempSync(join(tmpdir(), 'eea-r2-'))
+  mkdirSync(join(dir, 'x.y-1'))
+  writeFileSync(join(dir, 'x.y-1', 'package.json'), JSON.stringify({ publisher: 'x', name: 'y', version: '1.0.0\u001b[2K\rHIDDEN' }))
+  const r = spawnSync(process.execPath, [new URL('../dist/cli.js', import.meta.url).pathname, 'list', '--extensions-dir', dir], { encoding: 'utf8' })
+  assert.match(r.stdout, /x\.y@1\.0\.0\?\[2K\?HIDDEN/)
+  assert.doesNotMatch(r.stdout, /\u001b|\r/)
+})
