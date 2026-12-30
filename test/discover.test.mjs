@@ -1,0 +1,21 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { installedExtensions } from '../dist/index.js'
+
+test('installed extensions of several editors; obsolete folders and broken manifests skipped', () => {
+  const home = mkdtempSync(join(tmpdir(), 'eea-'))
+  const ext = (rel, dir, manifest) => { mkdirSync(join(home, rel, dir), { recursive: true }); if (manifest !== null) writeFileSync(join(home, rel, dir, 'package.json'), typeof manifest === 'string' ? manifest : JSON.stringify(manifest)) }
+  ext('.vscode/extensions', 'ms-python.python-2026.14.0', { publisher: 'ms-python', name: 'python', version: '2026.14.0' })
+  ext('.vscode/extensions', 'ms-python.python-2026.12.0', { publisher: 'ms-python', name: 'python', version: '2026.12.0' })
+  writeFileSync(join(home, '.vscode/extensions', '.obsolete'), JSON.stringify({ 'ms-python.python-2026.12.0': true }))
+  ext('.cursor/extensions', 'GitLab.gitlab-workflow-7.11.1', { publisher: 'GitLab', name: 'gitlab-workflow', version: '7.11.1' })
+  ext('.cursor/extensions', 'broken', '{ not json')
+  ext('.cursor/extensions', 'nomanifest', null)
+  const warnings = []
+  const found = installedExtensions(home, warnings)
+  assert.deepEqual(found.map((e) => `${e.editor}:${e.id}@${e.version}`), ['vscode:ms-python.python@2026.14.0', 'cursor:gitlab.gitlab-workflow@7.11.1'])
+  assert.equal(warnings.length, 2)
+})

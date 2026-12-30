@@ -1,6 +1,7 @@
 // Top Open VSX extensions by downloads: npm packages they ship (extension/node_modules/*/package.json) and inline into
 // their own bundles (inlined-dependency-audit's exact sources), with OSV advisories.
-// Usage: node measure.mjs N OUT.jsonl
+// Usage: node scripts/measure-openvsx.mjs N OUT.jsonl  (imports sibling checkouts of inlined-dependency-audit and
+// inlined-dependency-advisories, built)
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { detectInlined, osvAdvisories } from '/workspace/inlined-dependency-audit/dist/index.js'
 import { readZip } from '/workspace/inlined-dependency-advisories/dist/zip.js'
