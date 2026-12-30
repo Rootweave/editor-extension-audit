@@ -25,7 +25,7 @@ for (const x of list.slice(0, Number(n))) {
     if (!url) throw new Error('no download')
     const res = await fetch(url)
     const size = Number(res.headers.get('content-length') ?? 0)
-    if (size > 120e6) { rec.skipped = `${Math.round(size / 1e6)} MB`; continue }
+    if (size > 150e6) { rec.skipped = `${Math.round(size / 1e6)} MB`; continue }
     const buf = new Uint8Array(await res.arrayBuffer())
     const files = new Map()
     const shipped = new Map()

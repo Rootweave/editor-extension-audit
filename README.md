@@ -55,7 +55,11 @@ extension's own files) are not reported yet.
 
 Shipped packages in the 200 most-downloaded Open VSX extensions (2026-12-30,
 `docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl`): 39 ship npm
-packages, 14 of them versions with OSV advisories (62 copies).
+packages, 14 of them versions with OSV advisories (62 copies). Inlined into the
+extensions' own bundles (`openvsx-top200-inlined-2026-12-30.jsonl`, exact
+sources only): 71 inline npm packages, 27 versions with advisories; together,
+40 of the 194 readable extensions (21%) contain vulnerable npm package
+versions.
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
