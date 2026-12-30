@@ -42,8 +42,21 @@ export function compareVersions (a: string, b: string): number {
   const pa = ca.split('.').map(Number); const pb = cb.split('.').map(Number)
   for (let i = 0; i < 3; i++) { const d = (pa[i] ?? 0) - (pb[i] ?? 0); if (d !== 0) return d }
   if (pra === undefined || prb === undefined) return pra === prb ? 0 : pra === undefined ? 1 : -1
-  return pra < prb ? -1 : pra > prb ? 1 : 0
+  // Pre-release identifiers: numeric ones numerically (next.10 after next.9) and before text ones, others as text.
+  const xa = pra.split('.'); const xb = prb.split('.')
+  for (let i = 0; i < Math.max(xa.length, xb.length); i++) {
+    const u = xa[i]; const v = xb[i]
+    if (u === undefined || v === undefined) return u === undefined ? -1 : 1
+    const nu = /^\d+$/.test(u); const nv = /^\d+$/.test(v)
+    if (nu && nv) { const d = Number(u) - Number(v); if (d !== 0) return d; continue }
+    if (nu !== nv) return nu ? -1 : 1
+    if (u !== v) return u < v ? -1 : 1
+  }
+  return 0
 }
+
+/** x.y.z with an optional pre-release and build (what compareVersions orders; others are left out). */
+const isSemver = (v: string): boolean => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v)
 
 type Meta = { version?: unknown, preRelease?: unknown, verified?: unknown, files?: { download?: unknown } }
 
@@ -66,17 +79,20 @@ export async function openVsxRemedy (ext: Extension, affected: Array<{ package: 
   let meta: Meta | null = null
   let verified = false
   let probes = 0
-  for (const v of versions.filter((x) => compareVersions(x, ext.version) > 0).sort((a, b) => compareVersions(b, a))) {
-    if (++probes > 15) { notes.push(`${ext.id}: no stable newer version among the 15 newest on Open VSX`); break }
+  for (const v of versions.filter((x) => isSemver(x) && compareVersions(x, ext.version) > 0).sort((a, b) => compareVersions(b, a))) {
+    // Probes run out: whether a newer stable version exists is not known (not "none").
+    if (++probes > 15) { notes.push(`${ext.id}: no stable newer version among the 15 newest on Open VSX; not looked further`); return null }
     const m = await getJson(at(v))
     if (m.status === 404) continue
     if (m.status !== 200) { notes.push(`${ext.id}@${v}: Open VSX HTTP ${m.status}`); return null }
     const mm = m.body as Meta
-    verified = mm.verified === true
     if (mm.preRelease === true && ext.preRelease !== true) continue
+    verified = mm.verified === true
     meta = mm
     break
   }
+  // A full page (50) of versions all newer than the installed one: older newer versions were not listed (unknown).
+  if (meta === null && versions.length >= 50 && !versions.some((x) => isSemver(x) && compareVersions(x, ext.version) <= 0)) { notes.push(`${ext.id}: no stable newer version among the 50 newest on Open VSX; not looked further`); return null }
   if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map((f) => `${f.package}@${f.version}`), notShipped: [], fixed: [] }
   const newer = String(meta.version)
   const url = meta.files?.download

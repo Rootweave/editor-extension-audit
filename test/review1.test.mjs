@@ -61,3 +61,11 @@ test('review 2: null package.json skipped, invalid versions not sent to OSV, sto
   assert.deepEqual(res.get('lodash@4.17.21'), [])
   assert.equal(errors.length, 2)
 })
+
+test('review 2: semver pre-release precedence', async () => {
+  const { compareVersions: c } = await import('../dist/remedy.js')
+  assert.ok(c('1.0.0-next.10', '1.0.0-next.9') > 0)
+  assert.ok(c('1.0.0-alpha', '1.0.0-alpha.1') < 0)
+  assert.ok(c('1.0.0-1', '1.0.0-a') < 0)
+  assert.ok(c('1.0.0', '1.0.0-rc.1') > 0)
+})
