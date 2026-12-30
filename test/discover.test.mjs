@@ -30,3 +30,14 @@ test('discovery: .obsolete without case, extensions.json lists what is installed
   writeFileSync(join(home, '.vscode/extensions', 'extensions.json'), JSON.stringify([{ identifier: { id: 'gitlab.gitlab-workflow' }, relativeLocation: 'gitlab.gitlab-workflow-7.11.1' }]))
   assert.deepEqual(installedExtensions(home).map((e) => `${e.id}@${e.version}`), ['gitlab.gitlab-workflow@7.11.1'])
 })
+
+test('discovery: remote servers and Codespaces folders', () => {
+  const home = mkdtempSync(join(tmpdir(), 'eea-'))
+  for (const [rel, dir] of [['.vscode-server/extensions', 'a.one-1.0.0'], ['.vscode-remote/extensions', 'b.two-2.0.0'], ['.cursor-server/extensions', 'c.three-3.0.0']]) {
+    mkdirSync(join(home, rel, dir), { recursive: true })
+    const [pub, rest] = dir.split('.')
+    const [name, version] = rest.split('-')
+    writeFileSync(join(home, rel, dir, 'package.json'), JSON.stringify({ publisher: pub, name, version }))
+  }
+  assert.deepEqual(installedExtensions(home).map((e) => `${e.editor}:${e.id}`).sort(), ['cursor-server:c.three', 'vscode-remote:b.two', 'vscode-server:a.one'])
+})
