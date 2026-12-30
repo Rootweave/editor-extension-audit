@@ -12,8 +12,12 @@ export interface Remedy {
   registry: 'open-vsx'
   /** Open VSX marks the namespace as verified (its owner proved control of it). */
   verified: boolean
+  /** Findings whose package the newer version ships with one of the same advisories. */
   stillAffected: string[]
+  /** Findings whose package the newer version ships without those advisories but with other ones. */
+  otherAdvisories: string[]
   notShipped: string[]
+  /** Findings whose package the newer version ships with no advisories at all. */
   fixed: string[]
 }
 
@@ -93,7 +97,7 @@ export async function openVsxRemedy (ext: Extension, affected: Array<{ package: 
   }
   // A full page (50) of versions all newer than the installed one: older newer versions were not listed (unknown).
   if (meta === null && versions.length >= 50 && !versions.some((x) => isSemver(x) && compareVersions(x, ext.version) <= 0)) { notes.push(`${ext.id}: no stable newer version among the 50 newest on Open VSX; not looked further`); return null }
-  if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map((f) => `${f.package}@${f.version}`), notShipped: [], fixed: [] }
+  if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map((f) => `${f.package}@${f.version}`), otherAdvisories: [], notShipped: [], fixed: [] }
   const newer = String(meta.version)
   const url = meta.files?.download
   if (typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { notes.push(`${ext.id}@${newer}: no download on Open VSX`); return null }
@@ -104,12 +108,13 @@ export async function openVsxRemedy (ext: Extension, affected: Array<{ package: 
   const errors: string[] = []
   const adv = await osvAdvisories(copies.map((p) => ({ name: p.name, version: p.version })), fetcher, errors)
   if (errors.length > 0) { notes.push(...errors.map((e) => `${ext.id}@${newer}: ${e}`)); return null }
-  const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], notShipped: [], fixed: [] }
+  const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], otherAdvisories: [], notShipped: [], fixed: [] }
   for (const f of affected) {
     const mine = copies.filter((p) => p.name === f.package)
     const key = `${f.package}@${f.version}`
     if (mine.length === 0) out.notShipped.push(key)
     else if (mine.some((p) => (adv.get(`${p.name}@${p.version}`) ?? []).some((a) => f.advisories.includes(a)))) out.stillAffected.push(key)
+    else if (mine.some((p) => (adv.get(`${p.name}@${p.version}`) ?? []).length > 0)) out.otherAdvisories.push(key)
     else out.fixed.push(key)
   }
   return out

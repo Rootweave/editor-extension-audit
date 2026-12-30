@@ -45,7 +45,7 @@ async function main (argv: string[]): Promise<number> {
       if (!argv.includes('--json')) {
         say(`${file}: ${ext.id}@${v.version}, ${v.shipped.length} shipped packages, ${findings.length} with advisories`)
         for (const f of findings) say(`  ${f.package}@${f.version} (${f.path}): ${f.advisories.join(', ')}`)
-        if (remedy) say(remedy.newer === null ? '  -> no newer stable version on Open VSX' : `  -> ${remedy.newer} on Open VSX: fixed ${remedy.fixed.length}, no longer shipped ${remedy.notShipped.length}, still affected ${remedy.stillAffected.length}`)
+        if (remedy) say(remedy.newer === null ? '  -> no newer stable version on Open VSX' : `  -> ${remedy.newer} on Open VSX: fixed ${remedy.fixed.length}, no longer shipped ${remedy.notShipped.length}, still affected ${remedy.stillAffected.length}${remedy.otherAdvisories.length > 0 ? `, other advisories ${remedy.otherAdvisories.length}` : ''}`)
         for (const n of notes) warn(`note: ${n}`)
       }
       if (findings.length > 0 && status === 0) status = 1
@@ -76,7 +76,7 @@ async function main (argv: string[]): Promise<number> {
         const m = r.remedy
         say(m.newer === null
           ? `  -> no newer ${r.extension.preRelease === true ? '' : 'stable '}version on Open VSX`
-          : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}`)
+          : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}${m.otherAdvisories.length > 0 ? `, other advisories ${m.otherAdvisories.length} (${m.otherAdvisories.join(', ')})` : ''}`)
       }
     }
     say(`${found.length} extensions; ${result.extensions.filter((r) => r.findings.length > 0).length} ship npm packages with advisories.`)

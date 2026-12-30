@@ -44,8 +44,9 @@ obsolete; shipped packages are read from every `node_modules` in an
 extension (also `server/` and `client/`), without following symbolic links.
 For each extension with findings, the newest stable version on Open VSX for
 the installed build's platform is checked (a pre-release only if the
-installed one is): each finding is fixed there, no longer shipped, or still
-affected (a copy of the package with one of the same advisories). Extensions only on Microsoft's Marketplace get no remedy
+installed one is): each finding is fixed there (a copy without advisories),
+no longer shipped, still affected (a copy with one of the same advisories),
+or shipped with other advisories. Extensions only on Microsoft's Marketplace get no remedy
 (its terms limit the use of its offerings to Microsoft's products).
 Extensions installed in WSL or on an SSH host live on that machine (in
 `~/.vscode-server/extensions` and the like): run the tool there, or point
