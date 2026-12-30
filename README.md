@@ -31,12 +31,14 @@ npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix... [--json] # shipped packages with advisories in .vsix files, and the newest Open VSX version
-node dist/cli.js --extensions-dir DIR       # one extensions folder (portable installs, an editor's --extensions-dir)
+node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
 node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 ```
 
 Installed extensions are found in the folders of VS Code, Insiders, Cursor,
-Windsurf, VSCodium and their remote servers (also Codespaces), using
+Windsurf, VSCodium and their remote servers (also Codespaces), and in the
+folder that `VSCODE_EXTENSIONS` (else `VSCODE_PORTABLE`, for portable
+installs) names, as VS Code reads them (not with `--home`); using
 `extensions.json` where the editor keeps it and skipping folders marked
 obsolete; shipped packages are read from every `node_modules` in an
 extension (also `server/` and `client/`), without following symbolic links.

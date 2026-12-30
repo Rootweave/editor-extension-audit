@@ -10,10 +10,11 @@ async function main (argv: string[]): Promise<number> {
   const home = i >= 0 ? argv[i + 1] : undefined
   const d = argv.indexOf('--extensions-dir')
   const warnings: string[] = []
-  // --extensions-dir: one folder (portable installs, --extensions-dir of the editor); else every editor under home.
+  // --extensions-dir: one folder (an editor's --extensions-dir); else every editor under home, and (without --home) the
+  // folder VSCODE_EXTENSIONS or VSCODE_PORTABLE names, as VS Code reads them.
   if (d >= 0 && (argv[d + 1] === undefined || !existsSync(argv[d + 1] as string))) { console.error(`editor-extension-audit: no folder ${argv[d + 1] ?? ''}`); return 2 }
   if (home !== undefined && !existsSync(home)) { console.error(`editor-extension-audit: no folder ${home}`); return 2 }
-  const found = d >= 0 ? extensionsIn(argv[d + 1] as string, 'custom', warnings) : installedExtensions(home, warnings)
+  const found = d >= 0 ? extensionsIn(argv[d + 1] as string, 'custom', warnings) : installedExtensions(home, warnings, home === undefined ? process.env : {})
   if (argv[0] === 'vsix') {
     // Extension packages (.vsix files): the npm packages each ships, with advisories, and the newest Open VSX version.
     let status = 0

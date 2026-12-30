@@ -3,7 +3,7 @@
 // left until the next restart after an update or uninstall) are skipped.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 export interface Extension {
   /** publisher.name, lowercased as the editors compare them. */
@@ -71,7 +71,23 @@ export function extensionsIn (folder: string, editor: string, warnings: string[]
   return out
 }
 
-/** The extensions of every editor found under `home` (default: the user's home directory). */
-export function installedExtensions (home: string = homedir(), warnings: string[] = []): Extension[] {
-  return EDITOR_FOLDERS.flatMap(([editor, rel]) => extensionsIn(join(home, rel), editor, warnings))
+/**
+ * The extension folders VS Code and its forks read from the environment, as VS Code does (after its --extensions-dir
+ * flag): VSCODE_EXTENSIONS, else VSCODE_PORTABLE/extensions (portable installs set VSCODE_PORTABLE).
+ */
+export function environmentFolders (env: Record<string, string | undefined>): Array<[string, string]> {
+  if (env.VSCODE_EXTENSIONS !== undefined && env.VSCODE_EXTENSIONS !== '') return [['VSCODE_EXTENSIONS', env.VSCODE_EXTENSIONS]]
+  if (env.VSCODE_PORTABLE !== undefined && env.VSCODE_PORTABLE !== '') return [['portable', join(env.VSCODE_PORTABLE, 'extensions')]]
+  return []
+}
+
+/**
+ * The extensions of every editor found under `home` (default: the user's home directory), and in the folder that `env`
+ * names (VSCODE_EXTENSIONS or VSCODE_PORTABLE; pass process.env to use the running environment's).
+ */
+export function installedExtensions (home: string = homedir(), warnings: string[] = [], env: Record<string, string | undefined> = {}): Extension[] {
+  const folders: Array<[string, string]> = EDITOR_FOLDERS.map(([editor, rel]) => [editor, join(home, rel)])
+  const seen = new Set(folders.map(([, f]) => resolve(f)))
+  for (const [editor, f] of environmentFolders(env)) if (!seen.has(resolve(f))) { seen.add(resolve(f)); folders.push([editor, f]) }
+  return folders.flatMap(([editor, f]) => extensionsIn(f, editor, warnings))
 }
