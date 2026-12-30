@@ -30,7 +30,7 @@ brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
-node dist/cli.js vsix FILE.vsix...          # shipped packages with advisories in .vsix files (text only, no remedy)
+node dist/cli.js vsix FILE.vsix... [--json] # shipped packages with advisories in .vsix files, and the newest Open VSX version
 node dist/cli.js --extensions-dir DIR       # one extensions folder (portable installs, an editor's --extensions-dir)
 node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 ```

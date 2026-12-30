@@ -3,7 +3,7 @@
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
 import { existsSync, readFileSync } from 'node:fs'
-import { auditExtensions, extensionsIn, installedExtensions, osvAdvisories, readVsix, shippedPackages, toCycloneDX } from './index.js'
+import { auditExtensions, extensionsIn, installedExtensions, openVsxRemedy, osvAdvisories, readVsix, shippedPackages, toCycloneDX } from './index.js'
 
 async function main (argv: string[]): Promise<number> {
   const i = argv.indexOf('--home')
@@ -15,8 +15,9 @@ async function main (argv: string[]): Promise<number> {
   if (home !== undefined && !existsSync(home)) { console.error(`editor-extension-audit: no folder ${home}`); return 2 }
   const found = d >= 0 ? extensionsIn(argv[d + 1] as string, 'custom', warnings) : installedExtensions(home, warnings)
   if (argv[0] === 'vsix') {
-    // Extension packages (.vsix files): the npm packages each ships, with advisories.
+    // Extension packages (.vsix files): the npm packages each ships, with advisories, and the newest Open VSX version.
     let status = 0
+    const results: unknown[] = []
     for (const file of argv.slice(1).filter((a) => !a.startsWith('--'))) {
       let v
       const vw: string[] = []
@@ -25,11 +26,20 @@ async function main (argv: string[]): Promise<number> {
       const errors: string[] = []
       const adv = await osvAdvisories(v.shipped.map((p) => ({ name: p.name, version: p.version })), globalThis.fetch as never, errors)
       if (errors.length > 0) { for (const e of errors) console.error(`warning: ${e}`); status = 2 }
-      const hits = v.shipped.filter((p) => (adv.get(`${p.name}@${p.version}`) ?? []).length > 0)
-      console.log(`${file}: ${v.publisher}.${v.name}@${v.version}, ${v.shipped.length} shipped packages, ${hits.length} with advisories`)
-      for (const p of hits) console.log(`  ${p.name}@${p.version} (${p.path}): ${(adv.get(`${p.name}@${p.version}`) ?? []).join(', ')}`)
-      if (hits.length > 0 && status === 0) status = 1
+      const findings = v.shipped.flatMap((p) => { const ids = adv.get(`${p.name}@${p.version}`) ?? []; return ids.length > 0 ? [{ package: p.name, version: p.version, path: p.path, advisories: ids }] : [] })
+      const notes: string[] = []
+      const ext = { id: `${v.publisher}.${v.name}`.toLowerCase(), publisher: v.publisher, name: v.name, version: v.version, path: file, editor: 'vsix' }
+      const remedy = findings.length > 0 && !argv.includes('--no-remedy') ? await openVsxRemedy(ext, findings, globalThis.fetch as never, notes) : undefined
+      results.push({ file, extension: ext, shipped: v.shipped.length, findings, ...(remedy !== undefined ? { remedy } : {}), notes })
+      if (!argv.includes('--json')) {
+        console.log(`${file}: ${ext.id}@${v.version}, ${v.shipped.length} shipped packages, ${findings.length} with advisories`)
+        for (const f of findings) console.log(`  ${f.package}@${f.version} (${f.path}): ${f.advisories.join(', ')}`)
+        if (remedy) console.log(remedy.newer === null ? '  -> no newer stable version on Open VSX' : `  -> ${remedy.newer} on Open VSX: fixed ${remedy.fixed.length}, no longer shipped ${remedy.notShipped.length}, still affected ${remedy.stillAffected.length}`)
+        for (const n of notes) console.error(`note: ${n}`)
+      }
+      if (findings.length > 0 && status === 0) status = 1
     }
+    if (argv.includes('--json')) console.log(JSON.stringify(results, null, 1))
     return status
   }
   if (argv[0] === 'list') {
