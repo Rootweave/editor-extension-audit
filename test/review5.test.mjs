@@ -62,3 +62,14 @@ test('CLI: options before the command, "--", vsix without files', () => {
   assert.equal(run('vsix').status, 2)
   assert.equal(run('recommended', project('{ "recommendations": 1 }')).status, 2)
 })
+
+test('recommendations: .code-workspace files too (in DIR, or DIR itself)', () => {
+  const d = project('{ "recommendations": ["a.b"] }')
+  writeFileSync(join(d, 'proj.code-workspace'), '{ "folders": [{ "path": "." }], // c\n "extensions": { "recommendations": ["c.d", "A.B"] } }')
+  assert.deepEqual(recommendations(d), ['a.b', 'c.d'])
+  assert.deepEqual(recommendations(join(d, 'proj.code-workspace')), ['c.d', 'a.b'])
+  const only = mkdtempSync(join(tmpdir(), 'eea-ws-'))
+  writeFileSync(join(only, 'x.code-workspace'), '{ "extensions": { "recommendations": "c.d" } }')
+  assert.throws(() => recommendations(only), /not a list/)
+  assert.equal(recommendations(mkdtempSync(join(tmpdir(), 'eea-none-'))), null)
+})

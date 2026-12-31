@@ -25,8 +25,9 @@ Commands:
   (none)             audit the installed extensions
   list               list the installed extensions
   vsix FILE...       audit .vsix files (read without unpacking)
-  recommended [DIR]  audit the extensions DIR/.vscode/extensions.json
-                     recommends (newest stable version from Open VSX)
+  recommended [DIR]  audit the extensions DIR/.vscode/extensions.json and
+                     DIR/*.code-workspace recommend (newest stable version
+                     from Open VSX); DIR may be a .code-workspace file
 
 Options:
   --home DIR         look for editor folders under DIR instead of your home
@@ -97,7 +98,7 @@ async function main (argv: string[]): Promise<number> {
     const dir = args[0] ?? '.'
     let ids: string[] | null
     try { ids = recommendations(dir, warnings) } catch (e) { warn(`editor-extension-audit: ${e instanceof Error ? e.message : String(e)}`); return 2 }
-    if (ids === null) { warn(`editor-extension-audit: no .vscode/extensions.json in ${dir}`); return 2 }
+    if (ids === null) { warn(`editor-extension-audit: no .vscode/extensions.json or .code-workspace file in ${dir}`); return 2 }
     const files: Array<{ path: string, bytes: Uint8Array }> = []
     const notes: string[] = []
     const errors: string[] = []

@@ -2,7 +2,7 @@
 // fetched from Open VSX at their newest stable version and audited like .vsix files - for CI: "do the extensions this
 // repository recommends ship or inline vulnerable npm packages?". Extensions only on Microsoft's Marketplace are not
 // downloaded (its terms limit the use of its offerings to Microsoft's products); they are reported as not audited.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Fetcher } from './osv.js'
 import { compareVersions, defaultBytes, type BytesFetcher } from './remedy.js'
@@ -42,23 +42,48 @@ export function stripJsonc (text: string): string {
   return res
 }
 
-/** The extension ids a project recommends (lowercased, valid publisher.name only); null if there is no such file;
- * throws if the file cannot be read as JSON with a recommendations list. */
-export function recommendations (dir: string, warnings: string[] = []): string[] | null {
-  let text: string
-  try { text = readFileSync(join(dir, '.vscode', 'extensions.json'), 'utf8') } catch { return null }
-  let doc: unknown
+/** The recommendations list of one file (`.vscode/extensions.json`, or a `.code-workspace` file's "extensions"):
+ * throws if the file cannot be read as JSON with such a list where one is expected. */
+function listIn (file: string, workspace: boolean, warnings: string[]): string[] {
+  const text = readFileSync(file, 'utf8')
   // A file that cannot be read as intended is an error (a CI check must not pass on 0 extensions); a file without
   // recommendations recommends none.
-  try { doc = JSON.parse(stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)) } catch { throw new Error(`${join(dir, '.vscode', 'extensions.json')}: not readable JSON`) }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new Error(`${join(dir, '.vscode', 'extensions.json')}: not a JSON object`)
-  const list = (doc as { recommendations?: unknown }).recommendations
+  let doc: unknown
+  try { doc = JSON.parse(stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)) } catch { throw new Error(`${file}: not readable JSON`) }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new Error(`${file}: not a JSON object`)
+  const holder = workspace ? (doc as { extensions?: unknown }).extensions : doc
+  if (holder === undefined) return []
+  if (typeof holder !== 'object' || holder === null) throw new Error(`${file}: "extensions" is not an object`)
+  const list = (holder as { recommendations?: unknown }).recommendations
   if (list === undefined) return []
-  if (!Array.isArray(list)) throw new Error(`${join(dir, '.vscode', 'extensions.json')}: "recommendations" is not a list`)
+  if (!Array.isArray(list)) throw new Error(`${file}: "recommendations" is not a list`)
   const out: string[] = []
   for (const x of list) {
     if (typeof x === 'string' && /^[A-Za-z0-9][\w-]{0,127}\.[A-Za-z0-9][\w.-]{0,127}$/.test(x)) out.push(x.toLowerCase())
-    else warnings.push(`.vscode/extensions.json: ${JSON.stringify(x).slice(0, 80)} is not an extension id`)
+    else warnings.push(`${file}: ${JSON.stringify(x).slice(0, 80)} is not an extension id`)
+  }
+  return out
+}
+
+/**
+ * The extension ids a project recommends (lowercased, valid publisher.name only): `.vscode/extensions.json` and the
+ * `*.code-workspace` files in `dir` (or `dir` itself if it is a `.code-workspace` file). Null if there is none of
+ * these; throws if one cannot be read as JSON with a recommendations list.
+ */
+export function recommendations (dir: string, warnings: string[] = []): string[] | null {
+  const files: Array<[string, boolean]> = []
+  if (/\.code-workspace$/.test(dir)) files.push([dir, true])
+  else {
+    const ext = join(dir, '.vscode', 'extensions.json')
+    try { if (statSync(ext).isFile()) files.push([ext, false]) } catch {}
+    let entries: string[] = []
+    try { entries = readdirSync(dir).filter((e) => e.endsWith('.code-workspace')).sort() } catch {}
+    for (const e of entries) files.push([join(dir, e), true])
+  }
+  if (files.length === 0) return null
+  const out: string[] = []
+  for (const [f, workspace] of files) {
+    try { out.push(...listIn(f, workspace, warnings)) } catch (e) { if ((e as { code?: string }).code === 'ENOENT') continue; throw e }
   }
   return [...new Set(out)]
 }

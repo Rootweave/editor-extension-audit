@@ -19,7 +19,7 @@ npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped and inlined npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
-node dist/cli.js recommended [DIR]          # the extensions DIR/.vscode/extensions.json recommends (from Open VSX)
+node dist/cli.js recommended [DIR]          # the extensions a project recommends (from Open VSX)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
 node dist/cli.js [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
@@ -60,7 +60,8 @@ skipped. Extensions installed in WSL or on an SSH host live on that machine
 `\\wsl.localhost\Ubuntu\home\USER\.vscode-server\extensions`).
 
 **Recommended extensions.** `recommended [DIR]` reads the extensions a
-project recommends (`.vscode/extensions.json`, comments allowed) and audits
+project recommends (`.vscode/extensions.json` and `*.code-workspace` files;
+comments allowed) and audits
 the newest stable version of each from Open VSX - for CI, or before adopting
 a project's setup. A file that cannot be read as a list of recommendations is
 an error (exit 2), not an empty list. Extensions only on Microsoft's Marketplace are listed as
