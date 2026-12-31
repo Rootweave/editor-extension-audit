@@ -36,7 +36,7 @@ brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 
 ```
 npm ci && npm run build
-node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
+node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped and inlined npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
