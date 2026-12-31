@@ -2,53 +2,17 @@
 
 **Not released yet.** Work in progress; nothing is published on npm.
 
-Editor extensions (VS Code, Cursor, Windsurf, VSCodium, code-server) run with
-your user's rights, and most are JavaScript that bundles npm packages: some
-ship them in `node_modules/`, many inline them into a minified `dist/`. No
-scanner in your projects sees those packages, and the editors do not report
-known vulnerabilities in them.
+Editor extensions (VS Code, Cursor, Windsurf, VSCodium, Positron,
+code-server) run with your user's rights, and most are JavaScript that
+bundles npm packages: some ship them in `node_modules/`, many inline them
+into a minified `dist/`. No scanner in your projects sees those packages, and
+the editors do not report known vulnerabilities in them.
 
-It audits the extensions installed on a machine (or `.vsix` files): the npm
-packages each one ships in `node_modules/`, their OSV advisories, and whether
-the newest version on Open VSX still has them; and the packages inlined into
-extensions' own bundles (bundler comments, sourcemaps, license banners, and
-the extension repository's lockfile at the released version), using
-[inlined-dependency-audit](https://github.com/Rootweave/inlined-dependency-audit)'s
-detection when that package is installed next to this one (it is not on npm
-yet; until then inlined packages are not looked for, and the output says so).
-Inlined packages are the larger part, by the measurements below. Their
-limits: a package inlined without its name in the files is not seen; a
-package named without a version is checked only when the extension's GitHub
-repository has a lockfile at the release's tag (GitLab and other hosts are
-not read), and a package with several versions in that lockfile is reported
-only when every one of them is affected. A version from the lockfile is the
-one the extension's own build used; for a bundle the extension copies in
-prebuilt from a dependency (a language server, for example), the dependency's
-build may have used another version. So such findings are checked against
-the bundle's code (code fingerprints, from inlined-dependency-audit): the
-lockfile's version and up to 5 releases on each side of it in its major line
-are downloaded from npm and compared. The finding then says whether the code
-confirms the version, matches another release better (with that release's
-advisories), or cannot tell. A finding whose code matches a release without
-any advisories better is still listed, but does not count for the exit
-status, the remedy or the CycloneDX vulnerabilities. Packages whose lockfile
-version has no advisories are checked too when a nearby release has some: if
-their code matches that release better, a finding is added for it.
-`--no-version-check` skips this (it downloads a few tarballs per such
-finding). Example: GitLab Workflow 7.11.1's language server bundle; the
-extension's lockfile pins cross-spawn 7.0.6 (affected), but the bundled code
-matches 7.1.2 (44 of 59 fingerprints, 7.0.6: 27 of 49), which is fixed.
-Files larger than 32 MB (some sourcemaps) are not read.
+editor-extension-audit lists the npm packages inside the extensions installed
+on a machine (or inside `.vsix` files), with their versions and OSV
+advisories, and says whether the newest version on Open VSX still has them.
 
-Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
-`docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):
-19 name inlined npm packages in their bundles (9 with exact versions), 6
-ship packages, and 6 contain versions with OSV advisories - Cline (@babel/core 7.29.0), Quarto, GitLab Workflow and
-Google's Data Cloud extension (dompurify), basedpyright (minimatch, semver,
-brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
-`node_modules/`).
-
-## On `main` so far
+## Usage (on `main`)
 
 ```
 npm ci && npm run build
@@ -61,40 +25,94 @@ node dist/cli.js --no-remedy                # without the Open VSX lookup of new
 node dist/cli.js --no-version-check         # without the fingerprint check of versions from lockfiles
 ```
 
-Installed extensions are found in the folders of VS Code, Insiders, Cursor,
-Windsurf, VSCodium, Positron, OpenVSCode Server and their remote servers (also Codespaces), and in the
-folder that `VSCODE_EXTENSIONS` (else `VSCODE_PORTABLE`, for portable
-installs) names, as VS Code reads them (not with `--home`); using
-`extensions.json` where the editor keeps it and skipping folders marked
-obsolete; shipped packages are read from every `node_modules` in an
-extension (also `server/` and `client/`), without following symbolic links.
-For each extension with findings, the newest stable version on Open VSX for
-the installed build's platform is checked (a pre-release only if the
-installed one is): each finding is fixed there (a copy without advisories),
-no longer shipped, still affected (a copy with one of the same advisories),
-or shipped with other advisories. Inlined findings are looked up the same
-way in the newer version's files (when its files name other inlined packages
-but not this one, it counts as no longer inlined; when they name nothing, or
-the package without a version, the answer is "cannot tell"). Extensions only on Microsoft's Marketplace get no remedy
-(its terms limit the use of its offerings to Microsoft's products).
-Extensions installed in WSL or on an SSH host live on that machine (in
-`~/.vscode-server/extensions` and the like): run the tool there, or point
+Exit status: 0 nothing found, 1 findings, 2 the audit is incomplete (an
+advisory lookup failed, a file could not be read).
+
+## What it finds
+
+**Installed extensions.** The folders of VS Code, Insiders, Cursor, Windsurf,
+VSCodium, Positron, OpenVSCode Server and their remote servers (also
+Codespaces), and the folder that `VSCODE_EXTENSIONS` (else `VSCODE_PORTABLE`,
+for portable installs) names, as VS Code reads them (not with `--home`);
+`extensions.json` where the editor keeps it; folders marked obsolete are
+skipped. Extensions installed in WSL or on an SSH host live on that machine
+(in `~/.vscode-server/extensions` and the like): run the tool there, or point
 `--extensions-dir` at the folder (from Windows, for example
 `\\wsl.localhost\Ubuntu\home\USER\.vscode-server\extensions`).
-The CycloneDX output was checked with osv-scanner 2 (`scan source -L`): it
-reports the same 19 packages for Live Server 5.7.10.
 
-Example (Live Server 5.7.10 from Open VSX, 2026-12-30): 292 shipped npm
-packages, 19 with OSV advisories (follow-redirects 1.14.9, js-yaml 3.14.1,
-braces 3.0.2, ajv 4.11.8, ...).
+**Shipped packages.** Every `node_modules` in an extension (also `server/`
+and `client/`), without following symbolic links.
+
+**Inlined packages**, bundled into the extension's own files, through
+[inlined-dependency-audit](https://github.com/Rootweave/inlined-dependency-audit)'s
+detection (bundler comments, sourcemaps, versioned paths, license banners).
+That package must be installed next to this one (it is not on npm yet; until
+then inlined packages are not looked for, and the output says so). By the
+measurements below, inlined packages are the larger part.
+
+**Versions from the extension's repository.** Most bundles name packages
+without versions. Their versions then come from the lockfile in the
+extension's repository (GitHub or gitlab.com) at the release: the release tag
+is found by name (`v1.2.3`, `1.2.3`, `v1.2.3-vsix`, `release-v1.2.3`,
+`amazonq/v1.2.3`; tags of other packages in the repository and pre-release
+tags are not used), and the extension's folder in the repository
+(`extension/`, `client/`, `packages/NAME`, ...) when the root is not the
+extension. A package with several versions in that lockfile is reported only
+when every one of them is affected.
+
+**Version check.** A lockfile describes the extension's own build; a bundle
+the extension copies in prebuilt from a dependency (a language server, for
+example) may hold another version. So versions from a lockfile are checked
+against the bundle's code (code fingerprints): the lockfile's version and up
+to 5 releases on each side of it in its major line are downloaded from npm
+and compared, further while the best match is at the edge. A finding then
+says whether the code confirms its version, matches another release better
+(with that release's advisories), or cannot tell. A finding whose code
+matches a release without any advisories better is still listed, but does
+not count for the exit status, the remedy or the CycloneDX vulnerabilities;
+a package whose lockfile version has no advisories but whose code matches an
+affected nearby release better becomes a finding. Example: GitLab Workflow
+7.11.1's language server bundle; the extension's lockfile pins cross-spawn
+7.0.6 (affected), but the bundled code matches 7.1.2 (44 of 59 fingerprints;
+7.0.6: 27 of 49), which is fixed.
+
+**Remedies.** For each extension with findings, the newest stable version on
+Open VSX for the installed build's platform (a pre-release only if the
+installed one is): each finding is fixed there (a copy without advisories),
+no longer there, still affected (a copy with one of the same advisories), has
+other advisories, or cannot be told (the newer files name the package without
+a version, or name nothing at all). Packages are looked for in both its
+`node_modules` and its bundles. Extensions only on Microsoft's Marketplace get
+no remedy (its terms limit the use of its offerings to Microsoft's products).
+
+**Output.** Text, JSON, and CycloneDX 1.6 (one component per extension, its
+npm packages nested, advisories as vulnerabilities). osv-scanner 2 (`scan
+source -L`) reads the CycloneDX output: it reports the same 19 packages for
+Live Server 5.7.10.
+
+## Limits
+
+- A package inlined without its name anywhere in the files is not seen.
+- A package named without a version stays unchecked when the repository has
+  no tag for the release or no lockfile (or is on another host); the text
+  output counts them.
+- The version check cannot tell for packages of which a bundle holds only a
+  small part.
+- Files larger than 32 MB (some sourcemaps) are not read; at most 256 MB of
+  code per extension.
+- Advisories are OSV's for npm; vulnerabilities in the extensions' own code
+  are not in scope.
+
+## Measurements
 
 Shipped packages in the 200 most-downloaded Open VSX extensions (2026-12-30,
 `docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl`): 39 ship npm
-packages, 14 of them versions with OSV advisories (62 copies). Inlined into the
-extensions' own bundles (`openvsx-top200-inlined-2026-12-30.jsonl`, exact
-sources only): 71 inline npm packages, 27 versions with advisories; together,
-40 of the 194 readable extensions (21%) contain vulnerable npm package
-versions.
+packages, 14 of them versions with OSV advisories (62 copies), e.g. Live
+Server 5.7.10 (19: follow-redirects 1.14.9, js-yaml 3.14.1, braces 3.0.2,
+ajv 4.11.8, ...). Inlined into the extensions' own bundles
+(`openvsx-top200-inlined-2026-12-30.jsonl`, versions stated in the files
+only): 71 inline npm packages, 27 versions with advisories; together, 40 of
+the 194 readable extensions (21%) contain vulnerable npm package versions.
 
 Versions of inlined packages from the extension repositories' lockfiles
 (2026-12-31, `scripts/measure-lockfile.mjs`, the 40 of those 200 extensions
