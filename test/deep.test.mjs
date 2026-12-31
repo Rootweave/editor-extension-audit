@@ -172,3 +172,30 @@ test('--deep in the audit: an unversioned inlined package found by its code beco
   assert.equal(on.extensions[0].inlined[0].version, '1.0.1')
   assert.equal(on.incomplete, false)
 })
+
+test('--deep: mixed across major lines is not resolved; publication dates are per audit run', async () => {
+  // Releases 1.1.0 (GHSA-a) and 2.0.0 (clean) with identical code; the bundle holds that code.
+  const same = new Set(Array.from({ length: 40 }, (_, k) => k))
+  const fp2 = { fingerprints: () => same, containment: (p, b) => { let m = 0; for (const h of p) if (b.has(h)) m++; return { share: m / p.size, matched: m, total: p.size } }, packagePrints: () => async () => ({ prints: same }), cachedBytes: () => async () => null }
+  const vsix = appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'p', name: 'e', version: '1.0.0' })) },
+    { name: 'extension/dist/x.js', data: Buffer.from('x') }
+  ])
+  const detection = { ...fp2, reachableFiles: (_m, f) => new Set(f.keys()), detectInlined: () => [{ name: 'pkg', version: null, evidence: [{ kind: 'sourcemap', file: 'dist/x.js.map' }] }], lockAtRefs: async () => null }
+  const vulns = { '1.1.0': ['GHSA-a'] }
+  const fetch = async (url, init) => {
+    if (url === 'https://registry.npmjs.org/pkg') return { status: 200, text: async () => JSON.stringify({ versions: { '1.1.0': {}, '2.0.0': {} } }) }
+    if (url === 'https://api.osv.dev/v1/query') return { status: 200, text: async () => JSON.stringify({ vulns: [{ id: 'GHSA-a', affected: [{ package: { name: 'pkg', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '1.0.0' }, { fixed: '2.0.0' }] }] }] }] }) }
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (q.version === undefined ? ['GHSA-a'] : vulns[q.version] ?? []).map((id) => ({ id })) })) }) }
+    return { status: 404, text: async () => '' }
+  }
+  const r = await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false, deep: true })
+  assert.deepEqual(r.extensions[0].findings, [])
+  // Two audits with different Open VSX dates: the second is not given the first one's date.
+  const asked = []
+  const dated = (day) => async (url, init) => { if (url.startsWith('https://open-vsx.org/api/p/e/')) { asked.push(day); return { status: 200, text: async () => JSON.stringify({ timestamp: new Date(day * 86400000).toISOString() }) } } return fetch(url, init) }
+  const lockDetection = { ...detection, lockAtRefs: async () => ({ ref: 'v1', file: 'package-lock.json', versions: new Map([['pkg', new Set(['1.1.0'])]]) }) }
+  await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch: dated(10), detection: lockDetection, remedy: false })
+  await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch: dated(150), detection: lockDetection, remedy: false })
+  assert.deepEqual(asked, [10, 150])
+})
