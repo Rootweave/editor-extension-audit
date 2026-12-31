@@ -307,10 +307,12 @@ async function searchVersions (items: Item[], results: ExtensionResult[], detect
         const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
         const found = await searchVersion(i.name, data.candidates, code, fp, printsOf, (v) => data.adv.get(`${i.name}@${v}`) ?? null)
         const search: VersionSearch = { result: found.result, compared: found.compared, ...(found.closest !== undefined ? { closest: found.closest, close: found.close } : {}) }
-        if (found.result !== 'found' || found.closest === undefined) continue
+        // Only a finding gets a version: the closest of a few candidate releases is not proof of an exact version, so
+        // a clean result leaves the package without one (as before).
+        if (found.result !== 'found' || found.closest === undefined || found.advisories === undefined || found.advisories.length === 0) continue
         i.version = found.closest
         i.how.push('fingerprints')
-        if (found.advisories !== undefined && found.advisories.length > 0) r.findings.push({ package: i.name, version: found.closest, how: 'inlined', path: i.files[0] ?? '', advisories: found.advisories, recognizedBy: [...i.how], versionSearch: search })
+        r.findings.push({ package: i.name, version: found.closest, how: 'inlined', path: i.files[0] ?? '', advisories: found.advisories, recognizedBy: [...i.how], versionSearch: search })
       } catch (e) { errors.push(`${r.extension.id}: ${i.name} not searched (${message(e)})`) }
     }
   }

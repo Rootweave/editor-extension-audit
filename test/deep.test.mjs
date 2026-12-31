@@ -145,3 +145,30 @@ test('--deep: candidates around advisory ranges; found only when every close rel
   assert.equal((await searchVersion('pkg', ['1.0.0', '1.0.1'], ['1,2,3,4'], fp, printsOf, (v) => (v === '1.0.0' ? null : adv[v]))).result, 'found')
   assert.equal((await searchVersion('pkg', ['1.0.1'], ['7,8,9'], fp, printsOf, (v) => adv[v] ?? null)).result, 'unknown')
 })
+
+test('--deep in the audit: an unversioned inlined package found by its code becomes a finding listing close releases', async () => {
+  const vsix = appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'p', name: 'e', version: '1.0.0' })) },
+    { name: 'extension/dist/x.js', data: Buffer.from('1,2,3,4') }
+  ])
+  const detection = {
+    ...fp,
+    reachableFiles: (_m, f) => new Set(f.keys()),
+    detectInlined: () => [{ name: 'pkg', version: null, evidence: [{ kind: 'sourcemap', file: 'dist/x.js.map' }] }],
+    lockAtRefs: async () => null
+  }
+  const vulns = { '1.0.0': ['GHSA-a'], '1.0.1': ['GHSA-a'] }
+  const fetch = async (url, init) => {
+    if (url === 'https://registry.npmjs.org/pkg') return registry
+    if (url === 'https://api.osv.dev/v1/query') return { status: 200, text: async () => JSON.stringify({ vulns: [{ id: 'GHSA-a', affected: [{ package: { name: 'pkg', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.1.0' }] }] }] }] }) }
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (q.version === undefined ? ['GHSA-a'] : vulns[q.version] ?? []).map((id) => ({ id })) })) }) }
+    return { status: 404, text: async () => '' }
+  }
+  const off = await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false })
+  assert.deepEqual(off.extensions[0].findings, [])
+  const on = await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false, deep: true })
+  const f = on.extensions[0].findings[0]
+  assert.deepEqual([f.package, f.version, f.advisories, f.versionSearch.result, f.versionSearch.close], ['pkg', '1.0.1', ['GHSA-a'], 'found', ['1.0.1']])
+  assert.equal(on.extensions[0].inlined[0].version, '1.0.1')
+  assert.equal(on.incomplete, false)
+})
