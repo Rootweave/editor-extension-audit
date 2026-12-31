@@ -59,6 +59,7 @@ test('version check in the audit: refuted only when the closer release has no ad
   assert.equal(e.findings.length, 1)
   assert.deepEqual(e.findings[0].versionCheck, { result: 'closer', lockfileVersion: '1.0.0', compared: 3, closest: '1.1.0', closestAdvisories: [] })
   assert.equal(refuted(e.findings[0]), true)
+  assert.equal(e.findings[0].refuted, true)
   // Code 1.1.0 has another advisory: not refuted.
   e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'], '1.1.0': ['GHSA-b'] })
   assert.deepEqual(e.findings[0].versionCheck.closestAdvisories, ['GHSA-b'])

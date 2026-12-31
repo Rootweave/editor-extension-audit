@@ -22,6 +22,9 @@ export interface ExtensionFinding {
   recognizedBy?: string[]
   /** For a version from the lockfile: whether the bundle's code matches it (see deep.ts). */
   versionCheck?: VersionCheck
+  /** The version check found the code closer to a release without advisories: listed, but not counted (exit status,
+   * remedies, CycloneDX). */
+  refuted?: true
   /** With `deep`: the version was found by the code among the package's releases (see deep.ts). */
   versionSearch?: VersionSearch
 }
@@ -199,6 +202,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
       try { r.remedy = await openVsxRemedy(r.extension, counted, fetcher, notes, options.bytes, inlinedOf) } catch (e) { notes.push(`${r.extension.id}: ${message(e)}`); r.remedy = null }
     }
   }
+  for (const r of results) for (const f of r.findings) if (refuted(f)) f.refuted = true
   return { extensions: results, warnings: [...warnings, ...errors], notes, incomplete: errors.length > 0, inlinedDetection: detection !== null }
 }
 

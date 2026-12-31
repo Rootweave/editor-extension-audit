@@ -19,7 +19,7 @@
   GitHub and gitlab.com; inlined findings say when their version comes from that lockfile.
 - Version check: inlined findings whose version comes from the lockfile are compared with the bundle's code (fingerprints
   of nearby releases from npm); a finding whose code matches an unaffected release better does not count for the exit
-  status. `--no-version-check`.
+  status (JSON: `refuted: true`). `--no-version-check`.
 - `--deep`: inlined packages named without any version (and with OSV advisories at all) looked for by fingerprints
   among the releases around their advisories' ranges; a finding only when every close release has the advisory.
   The closest candidate is refined among the releases of its major line; releases published after the extension
