@@ -67,7 +67,8 @@ against the bundle's code (code fingerprints): the lockfile's version and up
 to 5 releases on each side of it in its major line are downloaded from npm
 and compared, further while the best match is at the edge. A finding then
 says whether the code confirms its version, matches another release better
-(with that release's advisories), or cannot tell. A finding whose code
+(the finding is then about that release and its advisories, and names the
+lockfile's version), or cannot tell. A finding whose code
 matches a release without any advisories better is still listed, but does
 not count for the exit status, the remedy or the CycloneDX vulnerabilities;
 a package whose lockfile version has no advisories but whose code matches an

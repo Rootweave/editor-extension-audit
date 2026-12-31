@@ -231,8 +231,16 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
         // The closer release can lie beyond the first window (its advisories not asked yet).
         if (c.closest !== undefined && !adv.has(`${i.name}@${c.closest}`)) for (const [k, v] of await osvAdvisories([{ name: i.name, version: c.closest }], fetcher, errors)) adv.set(k, v)
         const check: VersionCheck = { result: c.result, lockfileVersion: version, compared: c.compared, ...(c.closest !== undefined ? { closest: c.closest, closestAdvisories: adv.get(`${i.name}@${c.closest}`) ?? null } : {}) }
-        if (finding !== undefined) finding.versionCheck = check
-        else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
+        if (finding !== undefined) {
+          finding.versionCheck = check
+          // The code matches another release with advisories: the finding is about that release (the lockfile's
+          // version stays in versionCheck.lockfileVersion).
+          if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
+            finding.version = check.closest
+            finding.advisories = check.closestAdvisories as string[]
+            finding.recognizedBy = [...(finding.recognizedBy ?? []), 'fingerprints']
+          }
+        } else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
           r.findings.push({ package: i.name, version: check.closest, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...i.how, 'fingerprints'], versionCheck: check })
         }
       } catch (e) { notes.push(`${r.extension.id}: ${i.name}@${version} not checked (${message(e)})`) }

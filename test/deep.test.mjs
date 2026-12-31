@@ -61,6 +61,8 @@ test('version check in the audit: refuted only when the closer release has no ad
   e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'], '1.1.0': ['GHSA-b'] })
   assert.deepEqual(e.findings[0].versionCheck.closestAdvisories, ['GHSA-b'])
   assert.equal(refuted(e.findings[0]), false)
+  // The finding is about the release the code matches.
+  assert.deepEqual([e.findings[0].version, e.findings[0].advisories, e.findings[0].versionCheck.lockfileVersion], ['1.1.0', ['GHSA-b'], '1.0.0'])
   // Lockfile 1.1.0 (clean), code 1.0.0 (GHSA-a): a finding for 1.0.0.
   e = await audit('1,2,3', '1.1.0', { '1.0.0': ['GHSA-a'] })
   assert.deepEqual(e.findings.map((f) => [f.package, f.version, f.advisories, f.recognizedBy.includes('fingerprints'), f.versionCheck.lockfileVersion]), [['pkg', '1.0.0', ['GHSA-a'], true, '1.1.0']])
