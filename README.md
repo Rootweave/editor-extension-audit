@@ -72,8 +72,7 @@ reports the same 19 packages for Live Server 5.7.10.
 
 Example (Live Server 5.7.10 from Open VSX, 2026-12-30): 292 shipped npm
 packages, 19 with OSV advisories (follow-redirects 1.14.9, js-yaml 3.14.1,
-braces 3.0.2, ajv 4.11.8, ...). Inlined packages (bundled into an
-extension's own files) are not reported yet.
+braces 3.0.2, ajv 4.11.8, ...).
 
 Shipped packages in the 200 most-downloaded Open VSX extensions (2026-12-30,
 `docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl`): 39 ship npm
@@ -82,6 +81,16 @@ extensions' own bundles (`openvsx-top200-inlined-2026-12-30.jsonl`, exact
 sources only): 71 inline npm packages, 27 versions with advisories; together,
 40 of the 194 readable extensions (21%) contain vulnerable npm package
 versions.
+
+Versions of inlined packages from the extension repositories' lockfiles
+(2026-12-31, `scripts/measure-lockfile.mjs`, the 40 of those 200 extensions
+whose bundles name packages without versions; 2,247 inlined packages):
+1,238 had an exact version with release tags `v<version>`/`<version>` at the
+repository root on GitHub; with tags found by name, the extension's folder in
+its repository, and gitlab.com, 1,433 (`lockfile-2026-12-31-*.jsonl`); 646
+remain without a version (no tag for the release, no lockfile in the
+repository, or several versions in it: 168), and findings went from 53 to
+58.
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
