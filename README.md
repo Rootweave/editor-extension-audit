@@ -21,8 +21,8 @@ limits: a package inlined without its name in the files is not seen; a
 package named without a version is checked only when the extension's GitHub
 repository has a lockfile at the release's tag (GitLab and other hosts are
 not read), and a package with several versions in that lockfile is reported
-only when every one of them is affected. The Open VSX remedy covers shipped
-packages only so far.
+only when every one of them is affected. Files larger than 32 MB (some
+sourcemaps) are not read.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):
@@ -38,7 +38,7 @@ brace-expansion, smol-toml), Live Server (send, braces, got, morgan in
 npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
-node dist/cli.js vsix FILE.vsix... [--json] # shipped packages with advisories in .vsix files, and the newest Open VSX version
+node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
 node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 ```
@@ -54,7 +54,10 @@ For each extension with findings, the newest stable version on Open VSX for
 the installed build's platform is checked (a pre-release only if the
 installed one is): each finding is fixed there (a copy without advisories),
 no longer shipped, still affected (a copy with one of the same advisories),
-or shipped with other advisories. Extensions only on Microsoft's Marketplace get no remedy
+or shipped with other advisories. Inlined findings are looked up the same
+way in the newer version's files (when its files name other inlined packages
+but not this one, it counts as no longer inlined; when they name nothing, or
+the package without a version, the answer is "cannot tell"). Extensions only on Microsoft's Marketplace get no remedy
 (its terms limit the use of its offerings to Microsoft's products).
 Extensions installed in WSL or on an SSH host live on that machine (in
 `~/.vscode-server/extensions` and the like): run the tool there, or point

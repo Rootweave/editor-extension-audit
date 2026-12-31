@@ -42,7 +42,7 @@ test('remedy: the newest stable Open VSX version for the platform; fixed / no lo
     return { status: 404, text: async () => '' }
   }
   const r = await auditExtensions(installedExtensions(home), { fetch, bytes: async () => vsix })
-  assert.deepEqual(r.extensions[0].remedy, { newer: '5.8.0', registry: 'open-vsx', verified: true, stillAffected: ['@scope/x@1.0.0'], otherAdvisories: ['send@0.17.2'], notShipped: ['ms@2.1.1'], fixed: [] })
+  assert.deepEqual(r.extensions[0].remedy, { newer: '5.8.0', registry: 'open-vsx', verified: true, stillAffected: ['@scope/x@1.0.0'], otherAdvisories: ['send@0.17.2'], notShipped: ['ms@2.1.1'], fixed: [], undetermined: [] })
 })
 
 test('CycloneDX: one component per extension, shipped packages nested, vulnerabilities by ref', async () => {

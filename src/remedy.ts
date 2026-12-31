@@ -3,8 +3,14 @@
 // (a copy of the package with one of the same advisories), no longer shipped, or fixed. Extensions only on Microsoft's
 // Marketplace have no remedy here (its terms limit the use of its offerings to Microsoft's products).
 import type { Extension } from './discover.js'
-import { readVsix } from './vsix.js'
+import type { InlinedFound } from './inlined.js'
+import { readVsix, type VsixContents } from './vsix.js'
 import { osvAdvisories, type Fetcher } from './osv.js'
+
+/** A finding to look up in the newer version: shipped in node_modules (default) or inlined into the extension's files. */
+export interface RemedyFinding { package: string, version: string, advisories: string[], how?: 'shipped' | 'inlined' }
+/** The packages inlined into a newer version (its .vsix contents); null if that cannot be read. */
+export type InlinedReader = (contents: VsixContents, version: string) => Promise<InlinedFound[] | null>
 
 export interface Remedy {
   /** The newest version on Open VSX (stable unless the installed one is a pre-release); null if none is newer. */
@@ -16,12 +22,17 @@ export interface Remedy {
   stillAffected: string[]
   /** Findings whose package the newer version ships without those advisories but with other ones. */
   otherAdvisories: string[]
+  /** Findings whose package the newer version no longer ships (or no longer inlines, while it names other inlined
+   * packages). Inlined findings are keyed "name@version (inlined)". */
   notShipped: string[]
   /** Findings whose package the newer version ships with no advisories at all. */
   fixed: string[]
+  /** Inlined findings that cannot be told in the newer version (inlined without a version, or nothing named at all). */
+  undetermined: string[]
 }
 
 const SAFE = /^[A-Za-z0-9][\w.-]{0,127}$/
+const keyOf = (f: RemedyFinding): string => `${f.package}@${f.version}${f.how === 'inlined' ? ' (inlined)' : ''}`
 
 export type BytesFetcher = (url: string) => Promise<Uint8Array | null>
 
@@ -65,7 +76,7 @@ const isSemver = (v: string): boolean => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\
 type Meta = { version?: unknown, preRelease?: unknown, verified?: unknown, files?: { download?: unknown } }
 
 /** Null if the extension is not on Open VSX or what is there cannot be read (reason in `notes`). */
-export async function openVsxRemedy (ext: Extension, affected: Array<{ package: string, version: string, advisories: string[] }>, fetcher: Fetcher, notes: string[], bytes: BytesFetcher = defaultBytes): Promise<Remedy | null> {
+export async function openVsxRemedy (ext: Extension, affected: RemedyFinding[], fetcher: Fetcher, notes: string[], bytes: BytesFetcher = defaultBytes, inlinedOf?: InlinedReader): Promise<Remedy | null> {
   const { publisher, name } = ext
   if (!SAFE.test(publisher) || !SAFE.test(name) || (ext.targetPlatform !== undefined && !SAFE.test(ext.targetPlatform))) return null
   const base = `https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}`
@@ -97,24 +108,41 @@ export async function openVsxRemedy (ext: Extension, affected: Array<{ package: 
   }
   // A full page (50) of versions all newer than the installed one: older newer versions were not listed (unknown).
   if (meta === null && versions.length >= 50 && !versions.some((x) => isSemver(x) && compareVersions(x, ext.version) <= 0)) { notes.push(`${ext.id}: no stable newer version among the 50 newest on Open VSX; not looked further`); return null }
-  if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map((f) => `${f.package}@${f.version}`), otherAdvisories: [], notShipped: [], fixed: [] }
+  if (meta === null) return { newer: null, registry: 'open-vsx', verified, stillAffected: affected.map(keyOf), otherAdvisories: [], notShipped: [], fixed: [], undetermined: [] }
   const newer = String(meta.version)
   const url = meta.files?.download
   if (typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { notes.push(`${ext.id}@${newer}: no download on Open VSX`); return null }
   const vsix = await bytes(url)
   if (vsix === null) { notes.push(`${ext.id}@${newer}: .vsix not read`); return null }
   const names = new Set(affected.map((f) => f.package))
-  const copies = readVsix(vsix, notes).shipped.filter((p) => names.has(p.name))
+  const wantInlined = inlinedOf !== undefined && affected.some((f) => f.how === 'inlined')
+  const contents = readVsix(vsix, notes, wantInlined)
+  const copies = contents.shipped.filter((p) => names.has(p.name))
+  const inlined = wantInlined ? await inlinedOf(contents, newer) : null
+  const inlinedCopies = (inlined ?? []).filter((i) => names.has(i.name))
+  const versionsOf = (i: InlinedFound): string[] => (i.version !== null ? [i.version] : i.candidates ?? [])
   const errors: string[] = []
-  const adv = await osvAdvisories(copies.map((p) => ({ name: p.name, version: p.version })), fetcher, errors)
+  const adv = await osvAdvisories([...copies.map((p) => ({ name: p.name, version: p.version })), ...inlinedCopies.flatMap((i) => versionsOf(i).map((version) => ({ name: i.name, version })))], fetcher, errors)
   if (errors.length > 0) { notes.push(...errors.map((e) => `${ext.id}@${newer}: ${e}`)); return null }
-  const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], otherAdvisories: [], notShipped: [], fixed: [] }
+  const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], otherAdvisories: [], notShipped: [], fixed: [], undetermined: [] }
   for (const f of affected) {
-    const mine = copies.filter((p) => p.name === f.package)
-    const key = `${f.package}@${f.version}`
-    if (mine.length === 0) out.notShipped.push(key)
-    else if (mine.some((p) => (adv.get(`${p.name}@${p.version}`) ?? []).some((a) => f.advisories.includes(a)))) out.stillAffected.push(key)
-    else if (mine.some((p) => (adv.get(`${p.name}@${p.version}`) ?? []).length > 0)) out.otherAdvisories.push(key)
+    const key = keyOf(f)
+    let versions: string[]
+    if (f.how === 'inlined') {
+      if (inlined === null) { out.undetermined.push(key); continue }
+      const mine = inlinedCopies.filter((i) => i.name === f.package)
+      // Not named any more: no longer inlined only if the newer files still name what they inline.
+      if (mine.length === 0) { (inlined.length > 0 ? out.notShipped : out.undetermined).push(key); continue }
+      if (mine.some((i) => versionsOf(i).length === 0)) { out.undetermined.push(key); continue }
+      // Several candidate versions: affected if any of them is (it may be the one inlined).
+      versions = mine.flatMap(versionsOf)
+    } else {
+      versions = copies.filter((p) => p.name === f.package).map((p) => p.version)
+      if (versions.length === 0) { out.notShipped.push(key); continue }
+    }
+    const ids = versions.map((v) => adv.get(`${f.package}@${v}`) ?? [])
+    if (ids.some((x) => x.some((a) => f.advisories.includes(a)))) out.stillAffected.push(key)
+    else if (ids.some((x) => x.length > 0)) out.otherAdvisories.push(key)
     else out.fixed.push(key)
   }
   return out

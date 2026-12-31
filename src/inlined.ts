@@ -31,8 +31,12 @@ export const loadDetection: DetectionLoader = async () => {
   try { return (await import('@rootweave/inlined-dependency-audit' as string)) as Detection } catch { return null }
 }
 
-export async function inlinedPackages (ext: Extension, manifest: { repository?: unknown, version?: string }, detection: Detection, fetcher: Fetcher, notes: string[], errors: string[]): Promise<InlinedFound[]> {
-  const files = detection.packageFiles(ext.path)
+/**
+ * The packages inlined into an extension's files (`files`: relative path -> text; default: read from `ext.path`),
+ * versions from the files, else the extension repository's lockfile at its version tag.
+ */
+export async function inlinedPackages (ext: Extension, manifest: { repository?: unknown, version?: unknown }, detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], given?: Map<string, string>): Promise<InlinedFound[]> {
+  const files = given ?? detection.packageFiles(ext.path)
   const found = detection.detectInlined({ ...manifest, name: `${ext.publisher}.${ext.name}` }, files, detection.reachableFiles(manifest, files))
   const out: InlinedFound[] = found.map((i) => ({ name: i.name, version: i.version, how: [...new Set(i.evidence.map((e) => e.kind))], files: [...new Set(i.evidence.map((e) => e.file))].sort() }))
   if (out.some((i) => i.version === null)) {

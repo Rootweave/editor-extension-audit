@@ -52,3 +52,52 @@ test('audit with inlined packages: exact findings, candidates only when all are 
   assert.equal(none.inlinedDetection, false)
   assert.equal(none.extensions[0].inlined, undefined)
 })
+
+test('vsix audit with inlined packages, and the remedy for them in the newer Open VSX version', async () => {
+  const { auditVsix } = await import('../dist/index.js')
+  const { appendToZip, EMPTY_ZIP } = await import('../dist/zip.js')
+  const vsixOf = (version, bundle) => appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'pub', name: 'ext', version, main: './dist/extension.js' })) },
+    { name: 'extension/dist/extension.js', data: Buffer.from(bundle) },
+    { name: 'extension/node_modules/q/index.js', data: Buffer.from('ignored') },
+    { name: 'extension/node_modules/q/package.json', data: Buffer.from(JSON.stringify({ name: 'q', version: '1.0.0' })) },
+    { name: 'extension/media/logo.png', data: Buffer.from('png') }
+  ])
+  // A stand-in detection: "name@version" lines in dist/extension.js; "name@?" without a version.
+  const seen = []
+  const detection = {
+    packageFiles: () => { throw new Error('not for .vsix') },
+    reachableFiles: (_m, files) => new Set(files.keys()),
+    detectInlined: (_m, files) => {
+      seen.push([...files.keys()].sort())
+      return (files.get('dist/extension.js') ?? '').split('\n').filter(Boolean).map((l) => { const [name, v] = l.split('@'); return { name, version: v === '?' ? null : v, evidence: [{ kind: 'bundler-comment', file: 'dist/extension.js' }] } })
+    },
+    lockAtRefs: async () => null
+  }
+  const vulns = { 'dompurify@3.0.0': ['GHSA-dp'], 'semver@5.7.1': ['GHSA-sv'], 'ws@8.0.0': ['GHSA-ws'], 'ws@8.1.0': ['GHSA-ws'] }
+  const newer = vsixOf('2.0.0', 'dompurify@3.3.0\nws@8.1.0\nother@1.0.0\n')
+  const base = 'https://open-vsx.org/api/pub/ext'
+  const fetch = async (url, init) => {
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (vulns[`${q.package.name}@${q.version}`] ?? []).map((id) => ({ id })) })) }) }
+    if (url === `${base}/versions?size=50`) return { status: 200, text: async () => JSON.stringify({ versions: { '2.0.0': '', '1.0.0': '' } }) }
+    if (url === `${base}/2.0.0`) return { status: 200, text: async () => JSON.stringify({ version: '2.0.0', verified: true, files: { download: `${base}/2.0.0/file/x.vsix` } }) }
+    return { status: 404, text: async () => '' }
+  }
+  const r = await auditVsix([{ path: 'a.vsix', bytes: vsixOf('1.0.0', 'dompurify@3.0.0\nsemver@5.7.1\nws@8.0.0\n') }], { fetch, detection, bytes: async () => newer })
+  // The extension's own code and manifests only (no node_modules, no images).
+  assert.deepEqual(seen[0], ['dist/extension.js', 'package.json'])
+  const e = r.extensions[0]
+  assert.deepEqual(e.findings.map((f) => `${f.how}:${f.package}@${f.version}`), ['inlined:dompurify@3.0.0', 'inlined:semver@5.7.1', 'inlined:ws@8.0.0'])
+  assert.deepEqual(e.remedy, { newer: '2.0.0', registry: 'open-vsx', verified: true, stillAffected: ['ws@8.0.0 (inlined)'], otherAdvisories: [], notShipped: ['semver@5.7.1 (inlined)'], fixed: ['dompurify@3.0.0 (inlined)'], undetermined: [] })
+  // A newer version whose files name nothing (or only without versions): cannot tell.
+  const r2 = await auditVsix([{ path: 'a.vsix', bytes: vsixOf('1.0.0', 'dompurify@3.0.0\nws@8.0.0\n') }], { fetch, detection, bytes: async () => vsixOf('2.0.0', '') })
+  assert.deepEqual(r2.extensions[0].remedy.undetermined, ['dompurify@3.0.0 (inlined)', 'ws@8.0.0 (inlined)'])
+  assert.equal(r2.incomplete, false)
+  // Named without a version: cannot tell; not named while others are: no longer inlined.
+  const r2b = await auditVsix([{ path: 'a.vsix', bytes: vsixOf('1.0.0', 'dompurify@3.0.0\nws@8.0.0\n') }], { fetch, detection, bytes: async () => vsixOf('2.0.0', 'ws@?\n') })
+  assert.deepEqual([r2b.extensions[0].remedy.undetermined, r2b.extensions[0].remedy.notShipped], [['ws@8.0.0 (inlined)'], ['dompurify@3.0.0 (inlined)']])
+  // An unreadable file: reported, the result incomplete.
+  const r3 = await auditVsix([{ path: 'bad.vsix', bytes: new Uint8Array([1, 2, 3]) }], { fetch, detection: null })
+  assert.equal(r3.incomplete, true)
+  assert.equal(r3.extensions.length, 0)
+})

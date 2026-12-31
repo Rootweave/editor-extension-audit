@@ -12,5 +12,6 @@
   malformed manifests are skipped with a warning.
 - Packages inlined into extensions' own files, through @rootweave/inlined-dependency-audit when installed (exact versions
   from the files or the extension repository's lockfile at the version tag; candidate sets reported only when all are
-  affected); in the text, JSON and CycloneDX output.
+  affected); in the text, JSON and CycloneDX output, for installed extensions and .vsix files (`auditVsix`); remedies
+  look inlined findings up in the newer version's files ("cannot tell" when they name nothing).
 - CycloneDX 1.6 output (extensions with their packages nested).
