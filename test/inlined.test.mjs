@@ -101,3 +101,13 @@ test('vsix audit with inlined packages, and the remedy for them in the newer Ope
   assert.equal(r3.incomplete, true)
   assert.equal(r3.extensions.length, 0)
 })
+
+test('version tags from the ref advertisement: exact first, then tags with the version as a part, naming the extension first', async () => {
+  const { versionTags } = await import('../dist/inlined.js')
+  const sha = 'a'.repeat(40)
+  const refs = ['refs/heads/main', 'refs/tags/v1.2.30', 'refs/tags/other@1.2.3', 'refs/tags/myext@1.2.3', 'refs/tags/v1.2.3-vsix', 'refs/tags/v1.2.3-vsix^{}', 'refs/tags/1.2.3.1'].map((r) => `003f${sha} ${r}\n`).join('')
+  const fetcher = async (url) => (url === 'https://github.com/o/r.git/info/refs?service=git-upload-pack' ? { status: 200, text: async () => `001e# service=git-upload-pack\n0000${refs}0000` } : { status: 404, text: async () => '' })
+  assert.deepEqual(await versionTags('o/r', '1.2.3', fetcher, 'myext'), ['myext@1.2.3', 'other@1.2.3', 'v1.2.3-vsix'])
+  assert.equal(await versionTags('o/x', '1.2.3', fetcher), null)
+  assert.equal(await versionTags('../x', '1.2.3', fetcher), null)
+})

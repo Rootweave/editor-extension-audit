@@ -22,6 +22,9 @@ export interface Detection {
   packageFiles: (root: string) => Map<string, string>
   reachableFiles: (manifest: object, files: Map<string, string>) => Set<string>
   detectInlined: (manifest: object, files: Map<string, string>, reachable?: Set<string>) => Array<{ name: string, version: string | null, evidence: Array<{ kind: string, file: string }> }>
+  /** owner/name of a GitHub repository field (null if not GitHub). Optional: without it only v<version> and <version>
+   * are tried. */
+  githubRepository?: (repository: unknown) => string | null
   lockAtRefs: (label: string, repository: unknown, refs: Array<[string, 'gitHead' | 'tag']>, fetcher: Fetcher, notes: string[], errors?: string[]) => Promise<{ versions: Map<string, Set<string>>, ref: string, file: string } | null>
 }
 
@@ -40,11 +43,41 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
   const found = detection.detectInlined({ ...manifest, name: `${ext.publisher}.${ext.name}` }, files, detection.reachableFiles(manifest, files))
   const out: InlinedFound[] = found.map((i) => ({ name: i.name, version: i.version, how: [...new Set(i.evidence.map((e) => e.kind))], files: [...new Set(i.evidence.map((e) => e.file))].sort() }))
   if (out.some((i) => i.version === null)) {
-    const lock = await detection.lockAtRefs(`${ext.id}@${ext.version}`, manifest.repository, [[`v${ext.version}`, 'tag'], [ext.version, 'tag']], fetcher, notes, errors)
+    const repo = detection.githubRepository?.(manifest.repository) ?? null
+    const tags = repo !== null ? await versionTags(repo, ext.version, fetcher, ext.name) : null
+    const refs: Array<[string, 'tag']> = (tags !== null && tags.length > 0 ? tags : [`v${ext.version}`, ext.version]).map((t) => [t, 'tag'])
+    const lock = await detection.lockAtRefs(`${ext.id}@${ext.version}`, manifest.repository, refs, fetcher, notes, errors)
     for (const i of out.filter((x) => x.version === null)) {
       const vs = [...(lock?.versions.get(i.name) ?? [])].sort(compareVersions)
       if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) { i.candidates = vs; i.how.push('upstream-lockfile') }
     }
   }
   return out
+}
+
+const MAX_REFS = 20 * 1024 * 1024
+const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The tags of a GitHub repository that name `version` (from git's smart HTTP ref advertisement: one request, no API
+ * rate limit): v<version> and <version> first, then tags with the version as a separate part (v1.142.0-vsix,
+ * vscode-v1.2.3, name@1.2.3), those containing `name` first, then shortest first, at most 4. Null if the tags cannot be read.
+ */
+export async function versionTags (repo: string, version: string, fetcher: Fetcher, name = ''): Promise<string[] | null> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[\w.+-]{1,100}$/.test(version)) return null
+  let text: string
+  try {
+    const res = await fetcher(`https://github.com/${repo}.git/info/refs?service=git-upload-pack`)
+    if (res.status !== 200) return null
+    text = await res.text()
+  } catch { return null }
+  if (text.length > MAX_REFS) return null
+  const tags = new Set<string>()
+  for (const m of text.matchAll(/[0-9a-f]{40} refs\/tags\/([^\s\0^]{1,200})/g)) tags.add(m[1] as string)
+  const exact = [`v${version}`, version].filter((t) => tags.has(t))
+  const part = new RegExp(`(^|[^0-9A-Za-z.])v?${escape(version)}($|[^0-9A-Za-z.])`)
+  // In a monorepo several packages can have that version: tags naming the extension first.
+  const named = (t: string): number => (name !== '' && t.toLowerCase().includes(name.toLowerCase()) ? 0 : 1)
+  const others = [...tags].filter((t) => !exact.includes(t) && part.test(t)).sort((a, b) => named(a) - named(b) || a.length - b.length || (a < b ? -1 : 1))
+  return [...exact, ...others].slice(0, 4)
 }
