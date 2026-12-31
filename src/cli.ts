@@ -3,7 +3,7 @@
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
 import { existsSync, readFileSync } from 'node:fs'
-import { auditExtensions, auditVsix, refuted, type ExtensionResult, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
+import { auditExtensions, auditVsix, readVsix, refuted, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
 // Text output: control characters from extension files (names, versions, paths) are shown as "?", so a package.json
 // cannot move the cursor, erase lines or send terminal sequences (tabs kept: the list's columns). JSON output escapes them.
@@ -33,22 +33,27 @@ async function main (argv: string[]): Promise<number> {
   const options = { remedy: !argv.includes('--no-remedy'), versionCheck: !argv.includes('--no-version-check') }
   let result
   let unreadable = false
+  const shippedByPath = new Map<string, ShippedPackage[]>()
   if (argv[0] === 'vsix') {
     // Extension packages (.vsix files), read without unpacking them.
     const files: Array<{ path: string, bytes: Uint8Array }> = []
     for (const file of argv.slice(1).filter((a) => !a.startsWith('--'))) {
       try { files.push({ path: file, bytes: new Uint8Array(readFileSync(file)) }) } catch (e) { warn(`${file}: ${e instanceof Error ? e.message : String(e)}`); unreadable = true }
     }
-    if (argv.includes('--cyclonedx')) { warn('editor-extension-audit: --cyclonedx is for installed extensions, not .vsix files'); return 2 }
     result = await auditVsix(files, options)
-  } else result = await auditExtensions(found, options)
+    // For CycloneDX: every shipped package of each file (the audit keeps counts only).
+    if (argv.includes('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
+  } else {
+    result = await auditExtensions(found, options)
+    if (argv.includes('--cyclonedx')) for (const e of found) shippedByPath.set(e.path, shippedPackages(e.path))
+  }
   for (const w of [...warnings, ...result.warnings]) warn(`warning: ${w}`)
   if (result.notes.length > 0) warn(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (versions or remedies that could not be determined; see "notes" in --json)`)
   if (!result.inlinedDetection && !argv.includes('--json') && !argv.includes('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: install @rootweave/inlined-dependency-audit next to this package for that')
   if (argv.includes('--cyclonedx')) {
     let version = '0.0.0'
     try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}
-    console.log(JSON.stringify(toCycloneDX(result, new Map(found.map((e) => [e.path, shippedPackages(e.path)])), version), null, 1))
+    console.log(JSON.stringify(toCycloneDX(result, shippedByPath, version), null, 1))
   } else if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
   else {
     for (const r of result.extensions) {

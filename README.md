@@ -56,7 +56,7 @@ node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped and 
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
-node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
+node dist/cli.js [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
 node dist/cli.js --no-version-check         # without the fingerprint check of versions from lockfiles
 ```
