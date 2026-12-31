@@ -22,4 +22,10 @@
   status. `--no-version-check`.
 - `--deep`: inlined packages named without any version (and with OSV advisories at all) looked for by fingerprints
   among the releases around their advisories' ranges; a finding only when every close release has the advisory.
-- CycloneDX 1.6 output (extensions with their packages nested).
+- CycloneDX 1.6 output (extensions with their packages nested; inlined packages and candidate sets too), also for
+  `.vsix` files.
+- Candidate versions narrowed by module comparison (bundler comments), as inlined-dependency-audit does.
+- Limits: files up to 64 MB, at most 256 MB of code per extension; `.vsix` target platform and pre-release from
+  `extension.vsixmanifest`.
+- Exit status 2 when an advisory, lockfile or tag lookup fails or a `.vsix` cannot be read; `--help`, `--version`;
+  unknown options are usage errors.
