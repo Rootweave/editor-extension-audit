@@ -26,6 +26,21 @@ node dist/cli.js --no-version-check         # without the fingerprint check of v
 node dist/cli.js --deep                     # also look for versions of inlined packages named without any (slow)
 ```
 
+Example (Tailwind CSS IntelliSense 0.16.0 and Quarto 1.142.0 from Open VSX,
+2026-12-31, `--no-remedy`):
+
+```
+vscode: bradlc.vscode-tailwindcss@0.16.0
+  @babel/core@7.26.0 (inlined in dist/tailwindServer.js): GHSA-4x5r-pxfx-6jf8
+  @babel/core@7.28.4 (inlined in dist/tailwindServer.js): GHSA-4x5r-pxfx-6jf8
+  semver@6.3.1 (inlined in dist/tailwindServer.js): GHSA-rfgr-cjwv-66j6
+vscode: quarto.quarto@1.142.0
+  dompurify@3.4.12 (inlined in assets/www/diagram/mermaid.min.js): GHSA-55q2-fjhq-7xh7, GHSA-6688-9rhm-gjv2, ...
+  dompurify@3.4.16 (inlined in out/markdownit/mermaid.core-CTRE7Bio.js): GHSA-c6gr-qvv4-5v3f, ...
+  es-toolkit@1.52.0 (inlined in out/markdownit/blockDiagram-I7D4REHJ-C80lcBD_.js; version from the repository lockfile, not confirmed by its code): GHSA-mc5p-3gj7-h877
+2 extensions; 2 ship or inline npm packages with advisories.
+```
+
 Exit status: 0 nothing found, 1 findings, 2 the audit is incomplete (an
 advisory, lockfile or tag lookup failed, or a `.vsix` file could not be
 read). Files inside an extension that could not be read, or were too large,
