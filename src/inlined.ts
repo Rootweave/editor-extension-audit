@@ -46,7 +46,14 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
     const repo = detection.githubRepository?.(manifest.repository) ?? null
     const tags = repo !== null ? await versionTags(repo, ext.version, fetcher, ext.name) : null
     const refs: Array<[string, 'tag']> = (tags !== null && tags.length > 0 ? tags : [`v${ext.version}`, ext.version]).map((t) => [t, 'tag'])
-    const lock = await detection.lockAtRefs(`${ext.id}@${ext.version}`, manifest.repository, refs, fetcher, notes, errors)
+    const label = `${ext.id}@${ext.version}`
+    const first: string[] = []
+    let lock = await detection.lockAtRefs(label, manifest.repository, refs, fetcher, first, errors)
+    // None at the root (or the manifest's directory): the extension may live in a folder of its repository
+    // (extension/, client/, packages/NAME, ...); found by its package.json at the first tag.
+    const dir = lock === null && repo !== null && tags !== null && tags.length > 0 && !hasDirectory(manifest.repository) ? await extensionFolder(repo, tags[0] as string, ext, fetcher) : null
+    if (dir !== null) lock = await detection.lockAtRefs(label, { type: 'git', url: `https://github.com/${repo as string}`, directory: dir }, refs, fetcher, notes, errors)
+    else notes.push(...first)
     for (const i of out.filter((x) => x.version === null)) {
       const vs = [...(lock?.versions.get(i.name) ?? [])].sort(compareVersions)
       if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) { i.candidates = vs; i.how.push('upstream-lockfile') }
@@ -80,4 +87,25 @@ export async function versionTags (repo: string, version: string, fetcher: Fetch
   const named = (t: string): number => (name !== '' && t.toLowerCase().includes(name.toLowerCase()) ? 0 : 1)
   const others = [...tags].filter((t) => !exact.includes(t) && part.test(t)).sort((a, b) => named(a) - named(b) || a.length - b.length || (a < b ? -1 : 1))
   return [...exact, ...others].slice(0, 4)
+}
+
+const hasDirectory = (repository: unknown): boolean => typeof repository === 'object' && repository !== null && typeof (repository as { directory?: unknown }).directory === 'string'
+
+/** Folders where repositories keep a VS Code extension next to other code. */
+const FOLDERS = (name: string): string[] => ['extension', 'client', 'vscode', 'editors/vscode', 'packages/vscode', `packages/${name}`, `extensions/${name}`, 'apps/vscode', `apps/${name}`]
+
+/** The folder of `repo` at `tag` whose package.json is this extension's (same publisher and name), or null. */
+export async function extensionFolder (repo: string, tag: string, ext: { publisher: string, name: string }, fetcher: Fetcher): Promise<string | null> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[\w.@/+-]{1,200}$/.test(tag) || tag.split('/').some((x) => x === '' || x === '.' || x === '..')) return null
+  const ref = encodeURIComponent(tag).replace(/%2F/g, '/').replace(/%40/g, '@')
+  for (const dir of [...new Set(FOLDERS(ext.name))]) {
+    if (!/^[\w./-]+$/.test(dir) || dir.split('/').includes('..')) continue
+    try {
+      const res = await fetcher(`https://raw.githubusercontent.com/${repo}/${ref}/${dir}/package.json`)
+      if (res.status !== 200) continue
+      const m = JSON.parse(await res.text()) as { name?: unknown, publisher?: unknown }
+      if (typeof m.name === 'string' && typeof m.publisher === 'string' && m.name.toLowerCase() === ext.name.toLowerCase() && m.publisher.toLowerCase() === ext.publisher.toLowerCase()) return dir
+    } catch {}
+  }
+  return null
 }

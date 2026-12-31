@@ -111,3 +111,31 @@ test('version tags from the ref advertisement: exact first, then tags with the v
   assert.equal(await versionTags('o/x', '1.2.3', fetcher), null)
   assert.equal(await versionTags('../x', '1.2.3', fetcher), null)
 })
+
+test('lockfile in a folder of the repository: found by the extension package.json at the version tag', async () => {
+  const sha = 'b'.repeat(40)
+  const fetcher = async (url) => {
+    if (url === 'https://github.com/o/r.git/info/refs?service=git-upload-pack') return { status: 200, text: async () => `003f${sha} refs/tags/release-v1.2.3\n0000` }
+    if (url === 'https://raw.githubusercontent.com/o/r/release-v1.2.3/extension/package.json') return { status: 200, text: async () => JSON.stringify({ publisher: 'Pub', name: 'ext' }) }
+    return { status: 404, text: async () => '' }
+  }
+  const calls = []
+  const detection = {
+    packageFiles: () => new Map(),
+    reachableFiles: () => new Set(),
+    detectInlined: () => [{ name: 'ws', version: null, evidence: [{ kind: 'bundler-comment', file: 'dist/x.js' }] }],
+    githubRepository: (r) => (typeof r === 'string' && r.includes('github.com/o/r') ? 'o/r' : (r?.url ?? '').includes('github.com/o/r') ? 'o/r' : null),
+    lockAtRefs: async (label, repo, refs, _f, notes) => {
+      calls.push([repo?.directory ?? null, refs.map((x) => x[0])])
+      if (repo?.directory === 'extension') return { ref: refs[0][0], file: 'extension/package-lock.json', versions: new Map([['ws', new Set(['8.17.1'])]]) }
+      notes.push(`${label}: no lockfile`)
+      return null
+    }
+  }
+  const notes = []
+  const ext = { id: 'pub.ext', publisher: 'pub', name: 'ext', version: '1.2.3', path: '/x', editor: 'vsix' }
+  const found = await inlinedPackages(ext, { repository: 'https://github.com/o/r' }, detection, fetcher, notes, [])
+  assert.deepEqual(calls, [[null, ['release-v1.2.3']], ['extension', ['release-v1.2.3']]])
+  assert.deepEqual(found.map((i) => [i.name, i.version]), [['ws', '8.17.1']])
+  assert.deepEqual(notes, [])
+})
