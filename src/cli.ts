@@ -30,7 +30,7 @@ async function main (argv: string[]): Promise<number> {
     else for (const e of found) say(`${e.editor}\t${e.id}@${e.version}\t${e.path}`)
     return 0
   }
-  const options = { remedy: !argv.includes('--no-remedy'), versionCheck: !argv.includes('--no-version-check') }
+  const options = { remedy: !argv.includes('--no-remedy'), versionCheck: !argv.includes('--no-version-check'), deep: argv.includes('--deep') }
   let result
   let unreadable = false
   const shippedByPath = new Map<string, ShippedPackage[]>()
@@ -70,7 +70,9 @@ async function main (argv: string[]): Promise<number> {
               : vc.result === 'closer'
                 ? `; its code matches ${vc.closest ?? ''} better (${vc.closestAdvisories === null || vc.closestAdvisories === undefined ? 'advisories not known' : vc.closestAdvisories.length === 0 ? 'no advisories' : `advisories: ${vc.closestAdvisories.join(', ')}`})`
                 : ', not confirmed by its code'
-        say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? `; ${vc !== undefined && vc.closest === f.version && vc.lockfileVersion !== f.version ? 'the repository lockfile pins' : 'version from the repository lockfile'}${check}` : ''}` : f.path}): ${f.advisories.join(', ')}`)
+        const vs = f.versionSearch
+        const searched = vs === undefined ? '' : `; version found by its code among ${vs.compared} releases${(vs.close ?? []).length > 1 ? ` (about as close: ${(vs.close ?? []).filter((v) => v !== f.version).join(', ')})` : ''}`
+        say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? `; ${vc !== undefined && vc.closest === f.version && vc.lockfileVersion !== f.version ? 'the repository lockfile pins' : 'version from the repository lockfile'}${check}` : ''}${searched}` : f.path}): ${f.advisories.join(', ')}`)
       }
       for (const f of r.possible ?? []) say(`  ${f.package}@${f.candidates.join(' or ')} (inlined in ${f.path}; every candidate affected): ${f.advisories.join(', ')}`)
       if (r.remedy) {

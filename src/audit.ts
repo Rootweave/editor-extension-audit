@@ -7,7 +7,7 @@ import { inlinedPackages, loadDetection, type Detection, type InlinedFound } fro
 import { osvAdvisories, type Fetcher } from './osv.js'
 import { openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
-import { checkVersion, nearby, releaseLine, type Fingerprinting, type VersionCheck } from './deep.js'
+import { advisoryRanges, allReleases, checkVersion, nearby, releaseLine, searchCandidates, searchVersion, type Fingerprinting, type VersionCheck, type VersionSearch } from './deep.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
@@ -22,6 +22,8 @@ export interface ExtensionFinding {
   recognizedBy?: string[]
   /** For a version from the lockfile: whether the bundle's code matches it (see deep.ts). */
   versionCheck?: VersionCheck
+  /** With `deep`: the version was found by the code among the package's releases (see deep.ts). */
+  versionSearch?: VersionSearch
 }
 /**
  * An inlined package whose version is one of several (the extension repository's lockfile pins more than one), every
@@ -68,6 +70,9 @@ export interface AuditOptions {
   /** Check inlined findings whose version comes from the repository lockfile by code fingerprints (default true;
    * downloads nearby releases of each such package from npm). */
   versionCheck?: boolean
+  /** Look for the release of inlined packages named without any version (and with OSV advisories at all) by code
+   * fingerprints among the releases around their advisories' ranges (downloads up to 24 tarballs per package). */
+  deep?: boolean
 }
 
 interface Item {
@@ -169,6 +174,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
     return { extension, shipped: shipped.length, ...(inlined !== null ? { inlined } : {}), findings, ...(possible.length > 0 ? { possible } : {}) }
   })
   if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes, errors)
+  if (options.deep === true && detection !== null) await searchVersions(items, results, detection, fetcher, notes, errors)
   // Remedies: the newest version on Open VSX, and what happens there to each finding (inlined ones through the same
   // detection on the newer .vsix).
   if (options.remedy !== false) {
@@ -272,3 +278,40 @@ async function namesWithAdvisories (names: string[], fetcher: Fetcher, errors: s
 
 /** A finding whose lockfile version the bundle's code contradicts, the closer release having no advisories at all. */
 export const refuted = (f: ExtensionFinding): boolean => f.versionCheck?.result === 'closer' && f.versionCheck.closest !== f.version && Array.isArray(f.versionCheck.closestAdvisories) && f.versionCheck.closestAdvisories.length === 0
+
+/** --deep: inlined packages named without any version, with OSV advisories at all, looked for among their releases. */
+async function searchVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[]): Promise<void> {
+  const fp = fingerprinting(detection)
+  if (fp === null) { notes.push('--deep: the installed inlined-dependency-audit has no fingerprints'); return }
+  const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
+  const unversioned = (i: InlinedFound): boolean => i.version === null && i.candidates === undefined
+  const names = await namesWithAdvisories([...new Set(items.flatMap((x) => (x.inlined ?? []).filter(unversioned).map((i) => i.name)))], fetcher, errors)
+  if (names === null) return
+  // Per package name (shared by extensions): its releases worth comparing and their advisories.
+  const perName = new Map<string, { candidates: string[], adv: Map<string, string[] | null> } | null>()
+  for (let k = 0; k < results.length; k++) {
+    const r = results[k] as ExtensionResult
+    const item = items[k] as Item
+    for (const i of (item.inlined ?? []).filter(unversioned)) {
+      if (!names.has(i.name)) continue
+      try {
+        if (!perName.has(i.name)) {
+          const [all, ranges] = [await allReleases(i.name, fetcher), await advisoryRanges(i.name, fetcher)]
+          if (all === null || ranges === null) { errors.push(`${i.name}: releases or advisories not read (--deep)`); perName.set(i.name, null) } else {
+            const candidates = searchCandidates(all, ranges)
+            perName.set(i.name, { candidates, adv: await osvAdvisories(candidates.map((version) => ({ name: i.name, version })), fetcher, errors) })
+          }
+        }
+        const data = perName.get(i.name)
+        if (data == null) continue
+        const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
+        const found = await searchVersion(i.name, data.candidates, code, fp, printsOf, (v) => data.adv.get(`${i.name}@${v}`) ?? null)
+        const search: VersionSearch = { result: found.result, compared: found.compared, ...(found.closest !== undefined ? { closest: found.closest, close: found.close } : {}) }
+        if (found.result !== 'found' || found.closest === undefined) continue
+        i.version = found.closest
+        i.how.push('fingerprints')
+        if (found.advisories !== undefined && found.advisories.length > 0) r.findings.push({ package: i.name, version: found.closest, how: 'inlined', path: i.files[0] ?? '', advisories: found.advisories, recognizedBy: [...i.how], versionSearch: search })
+      } catch (e) { errors.push(`${r.extension.id}: ${i.name} not searched (${message(e)})`) }
+    }
+  }
+}

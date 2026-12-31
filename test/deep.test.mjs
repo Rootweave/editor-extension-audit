@@ -125,3 +125,23 @@ test('version check: a failed OSV lookup makes the result incomplete and keeps t
   assert.equal(e.findings[0].version, '1.0.0')
   assert.equal(e.findings[0].versionCheck.closestAdvisories, null)
 })
+
+test('--deep: candidates around advisory ranges; found only when every close release shares advisories', async () => {
+  const { searchCandidates, searchVersion } = await import('../dist/index.js')
+  const all = ['0.9.0', '1.0.0', '1.0.1', '1.0.2', '1.1.0', '2.0.0', '2.1.0']
+  assert.deepEqual(searchCandidates(all, [{ type: 'SEMVER', events: [{ introduced: '1.0.1' }, { fixed: '1.1.0' }] }]), ['0.9.0', '1.0.0', '1.0.1', '1.0.2', '1.1.0', '2.1.0'])
+  assert.deepEqual(searchCandidates(all, [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }]), ['0.9.0', '1.1.0', '2.1.0'])
+  const adv = { '1.0.0': ['GHSA-a'], '1.0.1': ['GHSA-a'], '1.1.0': [] }
+  // Bundle = 1.0.1's code (prints 1..4): 1.0.1 best, 1.1.0 clearly worse by share (whole), 1.0.0 as many matched...
+  const s = await searchVersion('pkg', ['1.0.0', '1.0.1', '1.1.0'], ['1,2,3,4'], fp, printsOf, (v) => adv[v] ?? null)
+  assert.equal(s.result, 'found')
+  assert.equal(s.closest, '1.0.1')
+  assert.deepEqual(s.advisories, ['GHSA-a'])
+  // Bundle = 1.0.0's code: 1.0.0, 1.0.1 and 1.1.0 match as many; 1.1.0 is not affected -> mixed? 1.0.0 is whole (share 1)
+  // and clearly better by share than 1.0.1 (0.75) and 1.1.0 (0.5): found, 1.0.0.
+  const t = await searchVersion('pkg', ['1.0.0', '1.0.1', '1.1.0'], ['1,2,3'], fp, printsOf, (v) => adv[v] ?? null)
+  assert.deepEqual([t.result, t.closest], ['found', '1.0.0'])
+  // Unknown advisories for a close release: unknown.
+  assert.equal((await searchVersion('pkg', ['1.0.0', '1.0.1'], ['1,2,3,4'], fp, printsOf, (v) => (v === '1.0.0' ? null : adv[v]))).result, 'found')
+  assert.equal((await searchVersion('pkg', ['1.0.1'], ['7,8,9'], fp, printsOf, (v) => adv[v] ?? null)).result, 'unknown')
+})

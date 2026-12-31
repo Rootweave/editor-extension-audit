@@ -112,3 +112,95 @@ export async function checkVersion (name: string, version: string, line: string[
   if (best.share < CONFIRM) return { result: 'unknown', compared: scored.length }
   return { result: 'closer', closest: best.version, compared: scored.length }
 }
+
+/** The result of looking for an unversioned inlined package's release by fingerprints (--deep). */
+export interface VersionSearch {
+  /** found: the best-matching release, every release that matches about as well sharing advisories with it;
+   * mixed: releases with and without those advisories match about as well; unknown: the code is not found well. */
+  result: 'found' | 'mixed' | 'unknown'
+  /** For found/mixed: the best-matching release and those about as good. */
+  closest?: string
+  close?: string[]
+  /** Releases compared. */
+  compared: number
+}
+
+type OsvRange = { type?: string, events?: Array<{ introduced?: string, fixed?: string, last_affected?: string }> }
+
+/**
+ * Releases worth comparing for `name` when its version is not known at all: around every affected range of its
+ * advisories (the release before the range, its first release, its last affected one, its fix) and the newest release
+ * of each major line;
+ * at most `cap`. `ranges`: the advisories' ranges for this package.
+ */
+export function searchCandidates (all: string[], ranges: OsvRange[], cap = 24): string[] {
+  const sorted = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort(compareVersions)
+  const out = new Set<string>()
+  const before = (v: string): string | undefined => { let b: string | undefined; for (const x of sorted) { if (compareVersions(x, v) < 0) b = x; else break } return b }
+  for (const r of ranges) {
+    if (r.type !== 'SEMVER') continue
+    for (const e of r.events ?? []) {
+      // The range's first release and the one before it (a bundle older than the range must not match its start).
+      if (e.introduced !== undefined && e.introduced !== '0') { if (sorted.includes(e.introduced)) out.add(e.introduced); const b = before(e.introduced); if (b !== undefined) out.add(b) }
+      if (e.fixed !== undefined) { const b = before(e.fixed); if (b !== undefined) out.add(b); if (sorted.includes(e.fixed)) out.add(e.fixed) }
+      if (e.last_affected !== undefined && sorted.includes(e.last_affected)) out.add(e.last_affected)
+    }
+  }
+  const newestPerMajor = new Map<string, string>()
+  for (const v of sorted) newestPerMajor.set(major(v), v)
+  for (const v of newestPerMajor.values()) out.add(v)
+  // Newest first when capping (installed extensions are mostly recent).
+  return [...out].sort(compareVersions).reverse().slice(0, cap).sort(compareVersions)
+}
+
+/**
+ * Compares the bundle code with `candidates` of `name` and decides with `advisoriesOf` (the candidates' advisories):
+ * "about as good" = within MARGIN of the best by matched fingerprints (or the same matched count).
+ */
+export async function searchVersion (name: string, candidates: string[], code: string[], fp: Fingerprinting, printsOf: (name: string, version: string) => Promise<{ prints: Set<number> } | null>, advisoriesOf: (version: string) => string[] | null): Promise<VersionSearch & { advisories?: string[] }> {
+  if (code.length === 0 || candidates.length === 0) return { result: 'unknown', compared: 0 }
+  const bundle = new Set<number>()
+  for (const c of code) for (const h of fp.fingerprints(c)) bundle.add(h)
+  const scored: Array<{ version: string, matched: number, share: number }> = []
+  for (const v of candidates) {
+    const p = await printsOf(name, v)
+    if (p === null) continue
+    const c = fp.containment(p.prints, bundle, 20)
+    if (c.total >= 20) scored.push({ version: v, matched: c.matched, share: c.share })
+  }
+  const best = [...scored].sort((a, b) => b.matched - a.matched || b.share - a.share)[0]
+  if (best === undefined || best.share < CONFIRM) return { result: 'unknown', compared: scored.length }
+  // About as good: not clearly worse than the best by the rules of checkVersion.
+  const close = scored.filter((s) => s.version === best.version || !((best.matched > s.matched * MARGIN && best.matched - s.matched >= MIN_MORE) || (best.matched >= s.matched && best.share >= WHOLE && best.share >= s.share + SHARE_GAP)))
+  const adv = close.map((s) => advisoriesOf(s.version))
+  if (adv.some((a) => a === null)) return { result: 'unknown', compared: scored.length }
+  const shared = (adv[0] as string[]).filter((id) => adv.every((a) => (a as string[]).includes(id)))
+  const closeVersions = close.map((s) => s.version).sort(compareVersions)
+  if (shared.length === 0) return { result: adv.every((a) => (a as string[]).length === 0) ? 'found' : 'mixed', closest: best.version, close: closeVersions, compared: scored.length }
+  return { result: 'found', closest: best.version, close: closeVersions, compared: scored.length, advisories: shared }
+}
+
+/** All stable releases of `name` (null: not readable). */
+export async function allReleases (name: string, fetcher: Fetcher): Promise<string[] | null> {
+  if (!/^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9_.~-][\w.~-]*$/i.test(name)) return null
+  const res = await fetcher(`https://registry.npmjs.org/${encodeURIComponent(name)}`, { headers: { accept: 'application/vnd.npm.install-v1+json' } })
+  if (res.status !== 200) return null
+  try { return Object.keys((JSON.parse(await res.text()) as { versions?: Record<string, unknown> }).versions ?? {}).filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort(compareVersions) } catch { return null }
+}
+
+/** The SEMVER ranges of `name`'s OSV advisories in npm (null: not readable). */
+export async function advisoryRanges (name: string, fetcher: Fetcher): Promise<OsvRange[] | null> {
+  const ranges: OsvRange[] = []
+  let token: string | undefined
+  for (let page = 0; page < 10; page++) {
+    let res
+    try { res = await fetcher('https://api.osv.dev/v1/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ package: { name, ecosystem: 'npm' }, ...(token !== undefined ? { page_token: token } : {}) }) }) } catch { return null }
+    if (res.status !== 200) return null
+    let j: { vulns?: Array<{ affected?: Array<{ package?: { name?: string, ecosystem?: string }, ranges?: OsvRange[] }> }>, next_page_token?: string }
+    try { j = JSON.parse(await res.text()) as typeof j } catch { return null }
+    for (const v of j.vulns ?? []) for (const a of v.affected ?? []) if (a.package?.name === name && a.package.ecosystem === 'npm') ranges.push(...(a.ranges ?? []))
+    token = j.next_page_token
+    if (token === undefined) return ranges
+  }
+  return null
+}

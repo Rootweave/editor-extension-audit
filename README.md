@@ -23,6 +23,7 @@ node dist/cli.js --extensions-dir DIR       # one extensions folder only (an edi
 node dist/cli.js [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
 node dist/cli.js --no-version-check         # without the fingerprint check of versions from lockfiles
+node dist/cli.js --deep                     # also look for versions of inlined packages named without any (slow)
 ```
 
 Exit status: 0 nothing found, 1 findings, 2 the audit is incomplete (an
@@ -78,6 +79,19 @@ affected nearby release better becomes a finding. Example: GitLab Workflow
 7.11.1's language server bundle; the extension's lockfile pins cross-spawn
 7.0.6 (affected), but the bundled code matches 7.1.2 (44 of 59 fingerprints;
 7.0.6: 27 of 49), which is fixed.
+
+**`--deep`.** Inlined packages named without any version and without a
+lockfile entry, if the package has OSV advisories at all, are compared by
+code fingerprints with its releases around its advisories' ranges (the
+release before each range, its first and last affected releases, its fix)
+and the newest release of each major line, at most 24. A finding is added
+only when every release that matches about as well as the best has the
+advisory; the finding lists those releases. This downloads up to 24 tarballs
+per such package and can take minutes for extensions that inline hundreds of
+packages (GitLab Workflow 7.11.1 and Continue 2.1.0 together: 8 minutes, 20
+findings added, e.g. node-forge 1.4.0 in Continue, about as close: 1.3.2,
+1.3.3). The release between two candidates is not compared, so a version
+found this way is the closest candidate, not proven exact.
 
 **Remedies.** For each extension with findings, the newest stable version on
 Open VSX for the installed build's platform (a pre-release only if the
