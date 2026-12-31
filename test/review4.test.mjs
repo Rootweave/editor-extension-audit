@@ -51,3 +51,13 @@ test('an unreadable package.json in node_modules is a warning, not a crash', { s
   assert.deepEqual(shippedPackages(dir, warnings).map((p) => p.name), ['b'])
   assert.equal(warnings.length, 1)
 })
+
+test('CLI: --help, --version, unknown options and stray arguments', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' })
+  assert.match(run('--help').stdout, /^Usage: editor-extension-audit/)
+  assert.match(run('--version').stdout, /^\d+\.\d+\.\d+/)
+  for (const args of [['--nope'], ['lst'], ['--home'], ['list', 'extra']]) assert.equal(run(...args).status, 2, args.join(' '))
+})

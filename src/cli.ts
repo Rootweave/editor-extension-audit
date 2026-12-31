@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// editor-extension-audit [list] [--home DIR] [--json]: the installed extensions and the npm packages they ship with OSV
-// advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
-// with advisories, else 0.
+// editor-extension-audit: the npm packages inside installed editor extensions (or .vsix files), shipped and inlined,
+// with OSV advisories and Open VSX remedies (see HELP).
 import { existsSync, readFileSync } from 'node:fs'
 import { auditExtensions, auditVsix, readVsix, refuted, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
@@ -14,7 +13,53 @@ const warn = (s: string): void => { console.error(clean(s)) }
 // Findings that count (a finding whose version the code contradicts, with an unaffected closer release, is listed only).
 const affected = (r: ExtensionResult): boolean => r.findings.some((f) => !refuted(f)) || (r.possible ?? []).length > 0
 
+const HELP = `Usage: editor-extension-audit [list | vsix FILE.vsix...] [options]
+
+Audits the npm packages inside editor extensions (VS Code, Cursor, Windsurf,
+VSCodium, Positron, their remote servers): shipped in node_modules and inlined
+into bundles, with OSV advisories and the newest version on Open VSX.
+
+Commands:
+  (none)             audit the installed extensions
+  list               list the installed extensions
+  vsix FILE...       audit .vsix files (read without unpacking)
+
+Options:
+  --home DIR         look for editor folders under DIR instead of your home
+  --extensions-dir DIR
+                     audit one extensions folder only
+  --json             JSON output
+  --cyclonedx        CycloneDX 1.6 SBOM output
+  --no-remedy        do not look up newer versions on Open VSX
+  --no-version-check do not check versions from repository lockfiles against
+                     the bundle's code (fingerprints; downloads tarballs)
+  --deep             also look for versions of inlined packages named without
+                     any, by fingerprints (slow: downloads many tarballs)
+  --version          print the version
+  --help             print this help
+
+Exit status: 0 nothing found, 1 findings, 2 incomplete or wrong usage.
+Inlined packages need @rootweave/inlined-dependency-audit next to this package.`
+
+const FLAGS = new Set(['--json', '--cyclonedx', '--no-remedy', '--no-version-check', '--deep'])
+const WITH_VALUE = new Set(['--home', '--extensions-dir'])
+
 async function main (argv: string[]): Promise<number> {
+  if (argv.includes('--help') || argv.includes('-h')) { console.log(HELP); return 0 }
+  if (argv.includes('--version')) {
+    try { console.log(String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version)) } catch { console.log('unknown') }
+    return 0
+  }
+  // Unknown options and stray arguments are usage errors (a typo must not run a different audit).
+  for (let k = 0; k < argv.length; k++) {
+    const a = argv[k] as string
+    if (WITH_VALUE.has(a)) { if (argv[k + 1] === undefined || (argv[k + 1] as string).startsWith('--')) { warn(`editor-extension-audit: ${a} needs a value`); return 2 } k++; continue }
+    if (a.startsWith('-')) { if (!FLAGS.has(a)) { warn(`editor-extension-audit: unknown option ${a} (see --help)`); return 2 } continue }
+    if (k === 0 && (a === 'list' || a === 'vsix')) continue
+    if (argv[0] === 'vsix') continue
+    warn(`editor-extension-audit: unexpected argument ${a} (see --help)`)
+    return 2
+  }
   const i = argv.indexOf('--home')
   const home = i >= 0 ? argv[i + 1] : undefined
   const d = argv.indexOf('--extensions-dir')
@@ -37,7 +82,7 @@ async function main (argv: string[]): Promise<number> {
   if (argv[0] === 'vsix') {
     // Extension packages (.vsix files), read without unpacking them.
     const files: Array<{ path: string, bytes: Uint8Array }> = []
-    for (const file of argv.slice(1).filter((a) => !a.startsWith('--'))) {
+    for (const file of argv.slice(1).filter((a, k, rest) => !a.startsWith('-') && !WITH_VALUE.has(rest[k - 1] ?? ''))) {
       try { files.push({ path: file, bytes: new Uint8Array(readFileSync(file)) }) } catch (e) { warn(`${file}: ${e instanceof Error ? e.message : String(e)}`); unreadable = true }
     }
     result = await auditVsix(files, options)
