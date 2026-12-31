@@ -1,6 +1,6 @@
 // The Open VSX top 200 of 2026-12-30 (same extensions and versions as openvsx-top200-*-2026-12-30.jsonl), audited with
 // this tool (auditVsix: shipped and inlined packages, lockfile versions with the version check; no remedies).
-// Usage: node scripts/measure-top.mjs OUT.jsonl (sibling checkout of inlined-dependency-audit, built; .vsix files are
+// Usage: node scripts/measure-top.mjs OUT.jsonl [--deep] (sibling checkout of inlined-dependency-audit, built; .vsix files are
 // kept in /tmp/eea-meas/data; files over 150 MB are skipped as before).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 const eea = await import('../dist/index.js')
@@ -21,7 +21,7 @@ for (const r of rows) {
       writeFileSync(file, Buffer.from(await res.arrayBuffer()))
     }
     if (statSync(file).size > 150 * 1024 * 1024) { appendFileSync(out, JSON.stringify({ id: r.id, version: r.version, skipped: 'over 150 MB' }) + '\n'); continue }
-    const res = await eea.auditVsix([{ path: file, bytes: new Uint8Array(readFileSync(file)) }], { detection: ida, remedy: false })
+    const res = await eea.auditVsix([{ path: file, bytes: new Uint8Array(readFileSync(file)) }], { detection: ida, remedy: false, deep: process.argv.includes('--deep') })
     const e = res.extensions[0]
     if (e === undefined) { appendFileSync(out, JSON.stringify({ id: r.id, version: r.version, error: res.warnings.slice(0, 2) }) + '\n'); continue }
     const counted = e.findings.filter((f) => !eea.refuted(f))
@@ -35,6 +35,7 @@ for (const r of rows) {
       findingsInlined: counted.filter((f) => f.how === 'inlined').map((f) => `${f.package}@${f.version}`),
       refuted: e.findings.filter((f) => eea.refuted(f)).map((f) => `${f.package}@${f.version}`),
       possible: (e.possible ?? []).map((f) => `${f.package}@${f.candidates.join('|')}`),
+      foundByDeep: counted.filter((f) => f.versionSearch !== undefined).map((f) => `${f.package}@${f.version}`),
       incomplete: res.incomplete
     }) + '\n')
   } catch (err) { appendFileSync(out, JSON.stringify({ id: r.id, version: r.version, error: String(err).slice(0, 200) }) + '\n') }
