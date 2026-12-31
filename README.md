@@ -87,10 +87,9 @@ Versions of inlined packages from the extension repositories' lockfiles
 whose bundles name packages without versions; 2,247 inlined packages):
 1,238 had an exact version with release tags `v<version>`/`<version>` at the
 repository root on GitHub; with tags found by name, the extension's folder in
-its repository, and gitlab.com, 1,433 (`lockfile-2026-12-31-*.jsonl`); 646
-remain without a version (no tag for the release, no lockfile in the
-repository, or several versions in it: 168), and findings went from 53 to
-58.
+its repository, and gitlab.com, 1,433 (`lockfile-2026-12-31-*.jsonl`), 168
+with several candidate versions, and 646 without a version (no tag for the
+release, or no lockfile in the repository); findings went from 53 to 58.
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
