@@ -10,7 +10,16 @@ import { readVsix, type VsixContents } from './vsix.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
-export interface ExtensionFinding { package: string, version: string, how: 'shipped' | 'inlined', path: string, advisories: string[] }
+export interface ExtensionFinding {
+  package: string
+  version: string
+  how: 'shipped' | 'inlined'
+  path: string
+  advisories: string[]
+  /** Inlined: how the package and its version were recognized ("upstream-lockfile": the version is the one the
+   * extension repository's lockfile pins). */
+  recognizedBy?: string[]
+}
 /**
  * An inlined package whose version is one of several (the extension repository's lockfile pins more than one), every
  * one of them with advisories: `advisories` are those all candidates share, or else all of them.
@@ -119,7 +128,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
       const path = i.files[0] ?? ''
       if (i.version !== null) {
         const ids = idsOf(i.name, i.version)
-        if (ids.length > 0) findings.push({ package: i.name, version: i.version, how: 'inlined', path, advisories: ids })
+        if (ids.length > 0) findings.push({ package: i.name, version: i.version, how: 'inlined', path, advisories: ids, recognizedBy: i.how })
       } else if (i.candidates !== undefined && i.candidates.length > 0) {
         // Only when every candidate is affected: otherwise the inlined copy may well be a safe one.
         const per = i.candidates.map((v) => idsOf(i.name, v))

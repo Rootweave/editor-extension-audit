@@ -14,4 +14,7 @@
   from the files or the extension repository's lockfile at the version tag; candidate sets reported only when all are
   affected); in the text, JSON and CycloneDX output, for installed extensions and .vsix files (`auditVsix`); remedies
   look inlined findings up in the newer version's files ("cannot tell" when they name nothing).
+- The extension repository's lockfile: release tags found by name (v1.2.3-vsix, release-v1.2.3, amazonq/v1.2.3, ...)
+  through git's ref advertisement, the extension's folder in its repository (extension/, client/, packages/NAME, ...),
+  GitHub and gitlab.com; inlined findings say when their version comes from that lockfile.
 - CycloneDX 1.6 output (extensions with their packages nested).

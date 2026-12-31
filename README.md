@@ -21,8 +21,12 @@ limits: a package inlined without its name in the files is not seen; a
 package named without a version is checked only when the extension's GitHub
 repository has a lockfile at the release's tag (GitLab and other hosts are
 not read), and a package with several versions in that lockfile is reported
-only when every one of them is affected. Files larger than 32 MB (some
-sourcemaps) are not read.
+only when every one of them is affected. A version from the lockfile is the
+one the extension's own build used; for a bundle the extension copies in
+prebuilt from a dependency (a language server, for example), the dependency's
+build may have used another version (such findings say that their version
+comes from the lockfile). Files larger than 32 MB (some sourcemaps) are not
+read.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):

@@ -51,7 +51,7 @@ async function main (argv: string[]): Promise<number> {
     for (const r of result.extensions) {
       if (r.findings.length === 0 && (r.possible ?? []).length === 0) continue
       say(`${r.extension.editor === 'vsix' ? r.extension.path : r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
-      for (const f of r.findings) say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}` : f.path}): ${f.advisories.join(', ')}`)
+      for (const f of r.findings) say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? '; version from the repository lockfile' : ''}` : f.path}): ${f.advisories.join(', ')}`)
       for (const f of r.possible ?? []) say(`  ${f.package}@${f.candidates.join(' or ')} (inlined in ${f.path}; every candidate affected): ${f.advisories.join(', ')}`)
       if (r.remedy) {
         const m = r.remedy
