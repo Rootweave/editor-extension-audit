@@ -1,39 +1,70 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkVersion, nearbyReleases, refuted } from '../dist/index.js'
+import { auditVsix, checkVersion, nearbyReleases, refuted } from '../dist/index.js'
+import { appendToZip, EMPTY_ZIP } from '../dist/zip.js'
 
-// Fingerprints stand-in: a "bundle" is a list of numbers; a release's prints are given below.
+// Fingerprints stand-in: a "bundle" is a comma list of numbers; each release's prints are given below.
 const prints = { '1.0.0': [1, 2, 3], '1.0.1': [1, 2, 3, 4], '1.1.0': [1, 2, 3, 4, 5, 6], '2.0.0': [9] }
 const expand = (xs) => new Set(xs.flatMap((x) => Array.from({ length: 10 }, (_, k) => x * 100 + k)))
 const fp = {
   fingerprints: (code) => expand(code.split(',').map(Number)),
-  containment: (pkg, bundle) => { let m = 0; for (const h of pkg) if (bundle.has(h)) m++; return { share: m / pkg.size, matched: m, total: pkg.size } }
+  containment: (pkg, bundle) => { let m = 0; for (const h of pkg) if (bundle.has(h)) m++; return { share: m / pkg.size, matched: m, total: pkg.size } },
+  packagePrints: () => async (_n, v) => (prints[v] ? { prints: expand(prints[v]) } : null),
+  cachedBytes: () => async () => null
 }
-const printsOf = async (_n, v) => (prints[v] ? { prints: expand(prints[v]) } : null)
-const fetcher = async (url) => (url === 'https://registry.npmjs.org/pkg'
-  ? { status: 200, text: async () => JSON.stringify({ versions: { '0.9.0': {}, '1.0.0': {}, '1.0.1': {}, '1.1.0': {}, '1.2.0-beta.1': {}, '2.0.0': {} } }) }
-  : { status: 404, text: async () => '' })
+const printsOf = fp.packagePrints()
+const registry = { status: 200, text: async () => JSON.stringify({ versions: { '0.9.0': {}, '1.0.0': {}, '1.0.1': {}, '1.1.0': {}, '1.2.0-beta.1': {}, '2.0.0': {} } }) }
 
 test('nearby releases: same major line, stable only', async () => {
+  const fetcher = async (url) => (url === 'https://registry.npmjs.org/pkg' ? registry : { status: 404, text: async () => '' })
   assert.deepEqual(await nearbyReleases('pkg', '1.0.1', fetcher), ['1.0.0', '1.0.1', '1.1.0'])
   assert.equal(await nearbyReleases('pkg', '3.0.0', fetcher), null)
   assert.equal(await nearbyReleases('other', '1.0.0', fetcher), null)
 })
 
-test('version check: confirmed, a closer release (affected or not), unknown', async () => {
-  const adv = { '1.1.0': [], '1.0.1': ['GHSA-a'] }
-  const advisoriesOf = async (_n, v) => adv[v] ?? null
-  // The bundle holds 1.0.1's code: confirmed.
-  assert.deepEqual(await checkVersion('pkg', '1.0.1', ['1,2,3,4'], ['GHSA-a'], fp, printsOf, fetcher, advisoriesOf), { result: 'confirmed', compared: 3 })
-  // The lockfile says 1.0.0, the code is 1.1.0's (not affected).
-  const c = await checkVersion('pkg', '1.0.0', ['1,2,3,4,5,6'], ['GHSA-a'], fp, printsOf, fetcher, advisoriesOf)
-  assert.deepEqual(c, { result: 'closer', closest: '1.1.0', closestAffected: false, compared: 3 })
-  assert.equal(refuted({ versionCheck: c }), true)
-  // The lockfile says 1.0.0, the code is 1.0.1's (affected too): not refuted.
-  const d = await checkVersion('pkg', '1.0.0', ['1,2,3,4'], ['GHSA-a'], fp, printsOf, fetcher, advisoriesOf)
-  assert.deepEqual(d, { result: 'closer', closest: '1.0.1', closestAffected: true, compared: 3 })
-  assert.equal(refuted({ versionCheck: d }), false)
-  // The package's code is hardly there: unknown.
-  assert.equal((await checkVersion('pkg', '1.0.0', ['1,7,8'], ['GHSA-a'], fp, printsOf, fetcher, advisoriesOf)).result, 'unknown')
-  assert.equal((await checkVersion('pkg', '1.0.0', [], ['GHSA-a'], fp, printsOf, fetcher, advisoriesOf)).result, 'unknown')
+test('checkVersion: confirmed, closer, unknown', async () => {
+  const rel = ['1.0.0', '1.0.1', '1.1.0']
+  assert.deepEqual(await checkVersion('pkg', '1.0.1', rel, ['1,2,3,4'], fp, printsOf), { result: 'confirmed', compared: 3 })
+  assert.deepEqual(await checkVersion('pkg', '1.0.0', rel, ['1,2,3,4,5,6'], fp, printsOf), { result: 'closer', closest: '1.1.0', compared: 3 })
+  assert.equal((await checkVersion('pkg', '1.0.0', rel, ['1,7,8'], fp, printsOf)).result, 'unknown')
+  assert.equal((await checkVersion('pkg', '1.0.0', rel, [], fp, printsOf)).result, 'unknown')
+})
+
+// An audit of one .vsix whose bundle holds `code`; the lockfile pins pkg@lockVersion; `vulns` per version.
+const audit = async (code, lockVersion, vulns) => {
+  const vsix = appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'p', name: 'e', version: '1.0.0', repository: 'https://github.com/p/e' })) },
+    { name: 'extension/dist/x.js', data: Buffer.from(code) }
+  ])
+  const detection = {
+    ...fp,
+    packageFiles: () => new Map(),
+    reachableFiles: (_m, f) => new Set(f.keys()),
+    detectInlined: () => [{ name: 'pkg', version: null, evidence: [{ kind: 'bundler-comment', file: 'dist/x.js' }] }],
+    lockAtRefs: async () => ({ ref: 'v1.0.0', file: 'package-lock.json', versions: new Map([['pkg', new Set([lockVersion])]]) })
+  }
+  const fetch = async (url, init) => {
+    if (url === 'https://registry.npmjs.org/pkg') return registry
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (vulns[q.version] ?? []).map((id) => ({ id })) })) }) }
+    return { status: 404, text: async () => '' }
+  }
+  return (await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false })).extensions[0]
+}
+
+test('version check in the audit: refuted only when the closer release has no advisories; findings added for clean lockfile versions', async () => {
+  // Lockfile 1.0.0 (GHSA-a), code 1.1.0 (no advisories): refuted.
+  let e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'] })
+  assert.equal(e.findings.length, 1)
+  assert.deepEqual(e.findings[0].versionCheck, { result: 'closer', lockfileVersion: '1.0.0', compared: 3, closest: '1.1.0', closestAdvisories: [] })
+  assert.equal(refuted(e.findings[0]), true)
+  // Code 1.1.0 has another advisory: not refuted.
+  e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'], '1.1.0': ['GHSA-b'] })
+  assert.deepEqual(e.findings[0].versionCheck.closestAdvisories, ['GHSA-b'])
+  assert.equal(refuted(e.findings[0]), false)
+  // Lockfile 1.1.0 (clean), code 1.0.0 (GHSA-a): a finding for 1.0.0.
+  e = await audit('1,2,3', '1.1.0', { '1.0.0': ['GHSA-a'] })
+  assert.deepEqual(e.findings.map((f) => [f.package, f.version, f.advisories, f.recognizedBy.includes('fingerprints'), f.versionCheck.lockfileVersion]), [['pkg', '1.0.0', ['GHSA-a'], true, '1.1.0']])
+  // Clean, and its neighbours clean: not checked, no finding.
+  e = await audit('1,2,3', '1.1.0', {})
+  assert.deepEqual(e.findings, [])
 })

@@ -18,10 +18,12 @@ export interface VersionCheck {
   /** confirmed: the lockfile's version matches best; closer: another release matches clearly better; unknown: cannot
    * tell (the package's code is not found well enough, or releases could not be read). */
   result: 'confirmed' | 'closer' | 'unknown'
+  /** The version the lockfile pins (for a finding raised by the check, the finding's version is the closer one). */
+  lockfileVersion: string
   /** For "closer": the release whose code matches best. */
   closest?: string
-  /** For "closer": whether that release has one of the finding's advisories too (null: not known). */
-  closestAffected?: boolean | null
+  /** For "closer": that release's advisories (null: not known). */
+  closestAdvisories?: string[] | null
   /** Releases compared. */
   compared: number
 }
@@ -31,6 +33,12 @@ const WINDOW = 5
 const MARGIN = 1.005
 /** Below this share of its fingerprints in the bundle, the lockfile's version is not confirmed. */
 const CONFIRM = 0.5
+/** A share of the release's fingerprints larger by this much also counts as clearly better. */
+const SHARE_GAP = 0.1
+/** ...and that release almost whole in the bundle. */
+const WHOLE = 0.9
+/** At least this many more matched fingerprints for the count rule. */
+const MIN_MORE = 3
 
 const major = (v: string): string => { const [a = '', b = ''] = v.split('.'); return a === '0' ? `0.${b}` : a }
 
@@ -47,13 +55,9 @@ export async function nearbyReleases (name: string, version: string, fetcher: Fe
   return line.slice(Math.max(0, at - WINDOW), at + WINDOW + 1)
 }
 
-/**
- * Checks `version` of `name` against the bundle code `code` (the files holding the package). `advisoriesOf` gives a
- * release's advisory ids (null: not known).
- */
-export async function checkVersion (name: string, version: string, code: string[], advisories: string[], fp: Fingerprinting, printsOf: (name: string, version: string) => Promise<{ prints: Set<number> } | null>, fetcher: Fetcher, advisoriesOf: (name: string, version: string) => Promise<string[] | null>): Promise<VersionCheck> {
-  const releases = await nearbyReleases(name, version, fetcher)
-  if (releases === null || code.length === 0) return { result: 'unknown', compared: 0 }
+/** Checks `version` of `name` against the bundle code `code` (the files holding the package), among `releases`. */
+export async function checkVersion (name: string, version: string, releases: string[], code: string[], fp: Fingerprinting, printsOf: (name: string, version: string) => Promise<{ prints: Set<number> } | null>): Promise<{ result: VersionCheck['result'], closest?: string, compared: number }> {
+  if (code.length === 0 || !releases.includes(version)) return { result: 'unknown', compared: 0 }
   const bundle = new Set<number>()
   for (const c of code) for (const h of fp.fingerprints(c)) bundle.add(h)
   const scored: Array<{ version: string, matched: number, share: number }> = []
@@ -65,8 +69,12 @@ export async function checkVersion (name: string, version: string, code: string[
   }
   const mine = scored.find((s) => s.version === version)
   if (mine === undefined || mine.share < CONFIRM) return { result: 'unknown', compared: scored.length }
-  const best = [...scored].sort((a, b) => b.matched - a.matched || b.share - a.share)[0] as { version: string, matched: number }
-  if (best.version === version || best.matched <= mine.matched * MARGIN) return { result: 'confirmed', compared: scored.length }
-  const ids = await advisoriesOf(name, best.version)
-  return { result: 'closer', closest: best.version, closestAffected: ids === null ? null : ids.some((id) => advisories.includes(id)), compared: scored.length }
+  const best = [...scored].sort((a, b) => b.matched - a.matched || b.share - a.share)[0] as { version: string, matched: number, share: number }
+  // Clearly better: more of the bundle's code matched, or as much with a clearly larger share of the release's own code
+  // (an older release whose code the lockfile's version extends matches as many fingerprints, but all of them).
+  // A bundle holding only part of a package matches small releases with larger shares: the share rule needs the closer
+  // release almost whole; the count rule needs a few fingerprints more (small packages have few).
+  const better = (best.matched > mine.matched * MARGIN && best.matched - mine.matched >= MIN_MORE) || (best.matched >= mine.matched && best.share >= WHOLE && best.share >= mine.share + SHARE_GAP)
+  if (best.version === version || !better) return { result: 'confirmed', compared: scored.length }
+  return { result: 'closer', closest: best.version, compared: scored.length }
 }

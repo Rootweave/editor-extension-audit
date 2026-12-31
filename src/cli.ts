@@ -55,14 +55,17 @@ async function main (argv: string[]): Promise<number> {
       if (r.findings.length === 0 && (r.possible ?? []).length === 0) continue
       say(`${r.extension.editor === 'vsix' ? r.extension.path : r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
       for (const f of r.findings) {
-        const check = f.versionCheck === undefined
+        const vc = f.versionCheck
+        const check = vc === undefined
           ? ''
-          : f.versionCheck.result === 'confirmed'
-            ? ', confirmed by its code'
-            : f.versionCheck.result === 'closer'
-              ? `; its code matches ${f.versionCheck.closest ?? ''} better${f.versionCheck.closestAffected === true ? ' (affected too)' : f.versionCheck.closestAffected === false ? ' (not affected by these advisories)' : ''}`
-              : ', not confirmed by its code'
-        say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? `; version from the repository lockfile${check}` : ''}` : f.path}): ${f.advisories.join(', ')}`)
+          : vc.closest === f.version && vc.lockfileVersion !== f.version
+            ? ` ${vc.lockfileVersion}, but its code matches ${f.version}`
+            : vc.result === 'confirmed'
+              ? ', confirmed by its code'
+              : vc.result === 'closer'
+                ? `; its code matches ${vc.closest ?? ''} better (${vc.closestAdvisories === null || vc.closestAdvisories === undefined ? 'advisories not known' : vc.closestAdvisories.length === 0 ? 'no advisories' : `advisories: ${vc.closestAdvisories.join(', ')}`})`
+                : ', not confirmed by its code'
+        say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? `; ${vc !== undefined && vc.closest === f.version && vc.lockfileVersion !== f.version ? 'the repository lockfile pins' : 'version from the repository lockfile'}${check}` : ''}` : f.path}): ${f.advisories.join(', ')}`)
       }
       for (const f of r.possible ?? []) say(`  ${f.package}@${f.candidates.join(' or ')} (inlined in ${f.path}; every candidate affected): ${f.advisories.join(', ')}`)
       if (r.remedy) {

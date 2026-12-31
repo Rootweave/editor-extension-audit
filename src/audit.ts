@@ -1,13 +1,13 @@
 // Per extension: the npm packages it ships (node_modules) and those inlined into its own files (bundled; from
 // @rootweave/inlined-dependency-audit's detection when that package is installed), with their OSV advisories.
-import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import type { Extension } from './discover.js'
 import { inlinedPackages, loadDetection, type Detection, type InlinedFound } from './inlined.js'
 import { osvAdvisories, type Fetcher } from './osv.js'
 import { openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
-import { checkVersion, type Fingerprinting, type VersionCheck } from './deep.js'
+import { checkVersion, nearbyReleases, type Fingerprinting, type VersionCheck } from './deep.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
@@ -81,7 +81,16 @@ interface Item {
 const MAX_FILE = 32 * 1024 * 1024
 const fileReader = (root: string) => (rel: string): string | undefined => {
   if (rel === '' || rel.split('/').some((x) => x === '' || x === '.' || x === '..')) return undefined
-  try { const f = join(root, rel); return statSync(f).size > MAX_FILE ? undefined : readFileSync(f, 'utf8') } catch { return undefined }
+  try {
+    // Regular files inside the extension only (no symbolic links, FIFOs or devices: reading one could block or never end).
+    const f = join(root, rel)
+    const st = lstatSync(f)
+    if (!st.isFile() || st.size > MAX_FILE) return undefined
+    const real = realpathSync(f)
+    const base = realpathSync(root)
+    if (!real.startsWith(base + sep)) return undefined
+    return readFileSync(f, 'utf8')
+  } catch { return undefined }
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -186,24 +195,41 @@ const fingerprinting = (d: Detection): Fingerprinting | null =>
     ? { fingerprints: d.fingerprints, containment: d.containment, packagePrints: d.packagePrints, cachedBytes: d.cachedBytes }
     : null
 
-/** The inlined findings whose version comes from the lockfile, checked by fingerprints. */
+/**
+ * Inlined packages whose version comes from the lockfile, checked by fingerprints: those with advisories (findings),
+ * and those without when a nearby release has advisories (the bundle may hold that one: then a finding is added for
+ * it, its version the closer release's).
+ */
 async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[]): Promise<void> {
   const fp = fingerprinting(detection)
   if (fp === null) { notes.push('version check: the installed inlined-dependency-audit has no fingerprints'); return }
   const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
-  const advisoriesOf = async (name: string, version: string): Promise<string[] | null> => (await osvAdvisories([{ name, version }], fetcher, [])).get(`${name}@${version}`) ?? null
   for (let k = 0; k < results.length; k++) {
     const r = results[k] as ExtensionResult
     const item = items[k] as Item
-    for (const f of r.findings) {
-      if (f.how !== 'inlined' || f.recognizedBy?.includes('upstream-lockfile') !== true) continue
-      const found = (item.inlined ?? []).find((i) => i.name === f.package && i.version === f.version)
-      // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
-      const code = [...new Set((found?.files ?? []).map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
-      try { f.versionCheck = await checkVersion(f.package, f.version, code, f.advisories, fp, printsOf, fetcher, advisoriesOf) } catch (e) { notes.push(`${r.extension.id}: ${f.package}@${f.version} not checked (${message(e)})`) }
+    for (const i of item.inlined ?? []) {
+      if (i.version === null || !i.how.includes('upstream-lockfile')) continue
+      const version = i.version
+      const finding = r.findings.find((f) => f.how === 'inlined' && f.package === i.name && f.version === version)
+      try {
+        const releases = await nearbyReleases(i.name, version, fetcher)
+        if (releases === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
+        const errors: string[] = []
+        const adv = await osvAdvisories(releases.map((v) => ({ name: i.name, version: v })), fetcher, errors)
+        // A clean version whose neighbours are clean too: nothing the check could change.
+        if (finding === undefined && !releases.some((v) => (adv.get(`${i.name}@${v}`) ?? []).length > 0)) continue
+        // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
+        const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
+        const c = await checkVersion(i.name, version, releases, code, fp, printsOf)
+        const check: VersionCheck = { result: c.result, lockfileVersion: version, compared: c.compared, ...(c.closest !== undefined ? { closest: c.closest, closestAdvisories: adv.get(`${i.name}@${c.closest}`) ?? null } : {}) }
+        if (finding !== undefined) finding.versionCheck = check
+        else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
+          r.findings.push({ package: i.name, version: check.closest, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...i.how, 'fingerprints'], versionCheck: check })
+        }
+      } catch (e) { notes.push(`${r.extension.id}: ${i.name}@${version} not checked (${message(e)})`) }
     }
   }
 }
 
-/** A finding whose lockfile version the bundle's code contradicts, with the closer release not affected. */
-export const refuted = (f: ExtensionFinding): boolean => f.versionCheck?.result === 'closer' && f.versionCheck.closestAffected === false
+/** A finding whose lockfile version the bundle's code contradicts, the closer release having no advisories at all. */
+export const refuted = (f: ExtensionFinding): boolean => f.versionCheck?.result === 'closer' && f.versionCheck.closest !== f.version && Array.isArray(f.versionCheck.closestAdvisories) && f.versionCheck.closestAdvisories.length === 0
