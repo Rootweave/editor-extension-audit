@@ -173,7 +173,12 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
   // detection on the newer .vsix).
   if (options.remedy !== false) {
     for (const r of results) {
-      if (r.findings.length === 0) continue
+      // What counts: findings the version check does not refute, and candidate sets that are all affected.
+      const counted = [
+        ...r.findings.filter((f) => !refuted(f)).map((f) => ({ package: f.package, version: f.version, advisories: f.advisories, how: f.how })),
+        ...(r.possible ?? []).map((f) => ({ package: f.package, version: f.candidates.join(' or '), advisories: f.advisories, how: 'inlined' as const }))
+      ]
+      if (counted.length === 0) continue
       const inlinedOf = detection === null
         ? undefined
         : async (c: VsixContents, version: string): Promise<InlinedFound[] | null> => {
@@ -184,7 +189,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
             return found
           } catch (e) { notes.push(`${r.extension.id}@${version}: inlined packages not read (${message(e)})`); return null }
         }
-      try { r.remedy = await openVsxRemedy(r.extension, r.findings.map((f) => ({ package: f.package, version: f.version, advisories: f.advisories, how: f.how })), fetcher, notes, options.bytes, inlinedOf) } catch (e) { notes.push(`${r.extension.id}: ${message(e)}`); r.remedy = null }
+      try { r.remedy = await openVsxRemedy(r.extension, counted, fetcher, notes, options.bytes, inlinedOf) } catch (e) { notes.push(`${r.extension.id}: ${message(e)}`); r.remedy = null }
     }
   }
   return { extensions: results, warnings: [...warnings, ...errors], notes, incomplete: errors.length > 0, inlinedDetection: detection !== null }

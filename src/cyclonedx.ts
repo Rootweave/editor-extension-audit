@@ -2,7 +2,7 @@
 // packages it ships nested inside (purls), and the advisories found as vulnerabilities - so SBOM consumers
 // (Dependency-Track, osv-scanner, Grype) see the packages inside developer tools.
 import { randomUUID } from 'node:crypto'
-import type { AuditResult } from './audit.js'
+import { refuted, type AuditResult } from './audit.js'
 import type { ShippedPackage } from './shipped.js'
 
 const purl = (name: string, version: string): string => `pkg:npm/${name.startsWith('@') ? `%40${name.slice(1)}` : name}@${encodeURIComponent(version)}`
@@ -28,7 +28,22 @@ export function toCycloneDX (result: AuditResult, shipped: Map<string, ShippedPa
       inlinedRefs.set(`${i.name}@${i.version}`, [...(inlinedRefs.get(`${i.name}@${i.version}`) ?? []), ref])
       nested.push({ type: 'library', 'bom-ref': ref, name: i.name, version: i.version, purl: purl(i.name, i.version), properties: [{ name: 'eea:inlined-in', value: i.files.join(', ') }, { name: 'eea:recognized-by', value: i.how.join(', ') }] })
     }
+    // Inlined packages with several candidate versions: a component without a version, the candidates as a property;
+    // advisories all candidates have (possible findings) are linked to it.
+    const candidateRefs = new Map<string, string>()
+    for (const i of r.inlined ?? []) {
+      if (i.version !== null || i.candidates === undefined) continue
+      const ref = unique(`${host}#inlined:${i.name}`)
+      candidateRefs.set(i.name, ref)
+      nested.push({ type: 'library', 'bom-ref': ref, name: i.name, purl: `pkg:npm/${i.name.startsWith('@') ? `%40${i.name.slice(1)}` : i.name}`, properties: [{ name: 'eea:inlined-in', value: i.files.join(', ') }, { name: 'eea:candidate-versions', value: i.candidates.join(', ') }] } as typeof nested[number])
+    }
+    for (const f of r.possible ?? []) {
+      const ref = candidateRefs.get(f.package)
+      if (ref !== undefined) for (const id of f.advisories) { const s = vulns.get(id) ?? new Set<string>(); s.add(ref); vulns.set(id, s) }
+    }
     for (const f of r.findings) {
+      // A finding whose version the bundle's code refutes is not a vulnerability of this BOM.
+      if (refuted(f)) continue
       // Every copy of that version (one name@version can be shipped at several paths).
       for (const ref of (f.how === 'inlined' ? inlinedRefs : refs).get(`${f.package}@${f.version}`) ?? []) {
         for (const id of f.advisories) { const s = vulns.get(id) ?? new Set<string>(); s.add(ref); vulns.set(id, s) }

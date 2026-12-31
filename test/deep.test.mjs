@@ -68,3 +68,28 @@ test('version check in the audit: refuted only when the closer release has no ad
   e = await audit('1,2,3', '1.1.0', {})
   assert.deepEqual(e.findings, [])
 })
+
+test('CycloneDX: refuted findings left out, candidate-set packages listed with the advisories all candidates share', async () => {
+  const { toCycloneDX } = await import('../dist/index.js')
+  const extension = { id: 'p.e', publisher: 'p', name: 'e', version: '1.0.0', path: '/x', editor: 'vscode' }
+  const result = {
+    extensions: [{
+      extension,
+      shipped: 0,
+      inlined: [
+        { name: 'cross-spawn', version: '7.0.6', how: ['bundler-comment', 'upstream-lockfile'], files: ['dist/x.js'] },
+        { name: 'semver', version: null, candidates: ['5.7.1', '7.5.1'], how: ['upstream-lockfile'], files: ['dist/x.js'] }
+      ],
+      findings: [{ package: 'cross-spawn', version: '7.0.6', how: 'inlined', path: 'dist/x.js', advisories: ['GHSA-c'], recognizedBy: ['upstream-lockfile'], versionCheck: { result: 'closer', lockfileVersion: '7.0.6', closest: '7.1.2', closestAdvisories: [], compared: 9 } }],
+      possible: [{ package: 'semver', candidates: ['5.7.1', '7.5.1'], how: 'inlined', path: 'dist/x.js', advisories: ['GHSA-s'] }]
+    }],
+    warnings: [],
+    notes: [],
+    incomplete: false,
+    inlinedDetection: true
+  }
+  const bom = toCycloneDX(result, new Map(), '0.0.0')
+  const nested = bom.components[0].components
+  assert.deepEqual(nested.map((c) => [c.name, c.version ?? null]), [['cross-spawn', '7.0.6'], ['semver', null]])
+  assert.deepEqual(bom.vulnerabilities.map((v) => [v.id, v.affects.map((a) => a.ref)]), [['GHSA-s', [nested[1]['bom-ref']]]])
+})

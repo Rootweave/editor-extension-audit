@@ -28,9 +28,12 @@ build may have used another version. So such findings are checked against
 the bundle's code (code fingerprints, from inlined-dependency-audit): the
 lockfile's version and up to 5 releases on each side of it in its major line
 are downloaded from npm and compared. The finding then says whether the code
-confirms the version, matches another release better (and whether that one
-is affected too), or cannot tell. A finding whose code matches an unaffected
-release better is still listed, but does not count for the exit status.
+confirms the version, matches another release better (with that release's
+advisories), or cannot tell. A finding whose code matches a release without
+any advisories better is still listed, but does not count for the exit
+status, the remedy or the CycloneDX vulnerabilities. Packages whose lockfile
+version has no advisories are checked too when a nearby release has some: if
+their code matches that release better, a finding is added for it.
 `--no-version-check` skips this (it downloads a few tarballs per such
 finding). Example: GitLab Workflow 7.11.1's language server bundle; the
 extension's lockfile pins cross-spawn 7.0.6 (affected), but the bundled code

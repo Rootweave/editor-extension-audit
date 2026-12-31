@@ -115,10 +115,11 @@ export async function openVsxRemedy (ext: Extension, affected: RemedyFinding[], 
   const vsix = await bytes(url)
   if (vsix === null) { notes.push(`${ext.id}@${newer}: .vsix not read`); return null }
   const names = new Set(affected.map((f) => f.package))
-  const wantInlined = inlinedOf !== undefined && affected.some((f) => f.how === 'inlined')
-  const contents = readVsix(vsix, notes, wantInlined)
+  // Inlined packages of the newer version whenever detection is available: a package can move between node_modules
+  // and the bundle from one version to the next.
+  const contents = readVsix(vsix, notes, inlinedOf !== undefined)
   const copies = contents.shipped.filter((p) => names.has(p.name))
-  const inlined = wantInlined ? await inlinedOf(contents, newer) : null
+  const inlined = inlinedOf !== undefined ? await inlinedOf(contents, newer) : null
   const inlinedCopies = (inlined ?? []).filter((i) => names.has(i.name))
   const versionsOf = (i: InlinedFound): string[] => (i.version !== null ? [i.version] : i.candidates ?? [])
   const errors: string[] = []
@@ -127,18 +128,19 @@ export async function openVsxRemedy (ext: Extension, affected: RemedyFinding[], 
   const out: Remedy = { newer, registry: 'open-vsx', verified, stillAffected: [], otherAdvisories: [], notShipped: [], fixed: [], undetermined: [] }
   for (const f of affected) {
     const key = keyOf(f)
-    let versions: string[]
-    if (f.how === 'inlined') {
-      if (inlined === null) { out.undetermined.push(key); continue }
-      const mine = inlinedCopies.filter((i) => i.name === f.package)
-      // Not named any more: no longer inlined only if the newer files still name what they inline.
-      if (mine.length === 0) { (inlined.length > 0 ? out.notShipped : out.undetermined).push(key); continue }
-      if (mine.some((i) => versionsOf(i).length === 0)) { out.undetermined.push(key); continue }
-      // Several candidate versions: affected if any of them is (it may be the one inlined).
-      versions = mine.flatMap(versionsOf)
-    } else {
-      versions = copies.filter((p) => p.name === f.package).map((p) => p.version)
-      if (versions.length === 0) { out.notShipped.push(key); continue }
+    const mineInlined = inlinedCopies.filter((i) => i.name === f.package)
+    // Inlined without a version (not even candidates): cannot tell.
+    if (mineInlined.some((i) => versionsOf(i).length === 0)) { out.undetermined.push(key); continue }
+    // Several candidate versions: affected if any of them is (it may be the one inlined).
+    const versions = [...copies.filter((p) => p.name === f.package).map((p) => p.version), ...mineInlined.flatMap(versionsOf)]
+    if (versions.length === 0) {
+      // Neither shipped nor inlined: no longer there - for an inlined finding only if the newer files name other
+      // inlined packages (a bundle that names nothing says nothing), and only if they could be read.
+      if (f.how === 'inlined' || inlinedOf !== undefined) {
+        if (inlined === null || (f.how === 'inlined' && inlined.length === 0)) { out.undetermined.push(key); continue }
+      }
+      out.notShipped.push(key)
+      continue
     }
     const ids = versions.map((v) => adv.get(`${f.package}@${v}`) ?? [])
     if (ids.some((x) => x.some((a) => f.advisories.includes(a)))) out.stillAffected.push(key)

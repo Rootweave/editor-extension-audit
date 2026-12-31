@@ -45,8 +45,11 @@ test('audit with inlined packages: exact findings, candidates only when all are 
   assert.deepEqual(e.possible, [{ package: 'semver', candidates: ['5.7.1', '7.5.1'], how: 'inlined', path: 'dist/extension.js', advisories: ['GHSA-sv'] }])
   const bom = toCycloneDX(r, new Map([[path, shippedPackages(path)]]), '0.0.0')
   const nested = bom.components[0].components
-  assert.deepEqual(nested.map((c) => c.name), ['dompurify', 'dompurify'])
-  assert.deepEqual(bom.vulnerabilities, [{ id: 'GHSA-dp', source: { name: 'OSV', url: 'https://osv.dev/vulnerability/GHSA-dp' }, affects: nested.map((c) => ({ ref: c['bom-ref'] })) }])
+  assert.deepEqual(nested.map((c) => c.name), ['dompurify', 'dompurify', 'semver', 'minimatch'])
+  assert.deepEqual(bom.vulnerabilities, [
+    { id: 'GHSA-sv', source: { name: 'OSV', url: 'https://osv.dev/vulnerability/GHSA-sv' }, affects: [{ ref: nested[2]['bom-ref'] }] },
+    { id: 'GHSA-dp', source: { name: 'OSV', url: 'https://osv.dev/vulnerability/GHSA-dp' }, affects: nested.slice(0, 2).map((c) => ({ ref: c['bom-ref'] })) }
+  ])
   // Without detection: nothing inlined, and the result says so.
   const none = await auditExtensions([ext], { fetch, detection: null, remedy: false })
   assert.equal(none.inlinedDetection, false)
@@ -182,4 +185,32 @@ test('root lockfile used only when the root package.json is the extension\'s; el
   dirs.length = 0
   await inlinedPackages(ext, { repository: 'https://github.com/o/r' }, detection, fetcher, [], [])
   assert.deepEqual(dirs, [null])
+})
+
+test('remedy: a package that moved between node_modules and the bundle is still found in the newer version', async () => {
+  const { auditVsix } = await import('../dist/index.js')
+  const { appendToZip, EMPTY_ZIP } = await import('../dist/zip.js')
+  const vsixOf = (version, bundle, shipped) => appendToZip(EMPTY_ZIP, [
+    { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'pub', name: 'ext', version })) },
+    { name: 'extension/dist/extension.js', data: Buffer.from(bundle) },
+    ...shipped.map(([n, v]) => ({ name: `extension/node_modules/${n}/package.json`, data: Buffer.from(JSON.stringify({ name: n, version: v })) }))
+  ])
+  const detection = {
+    packageFiles: () => new Map(),
+    reachableFiles: (_m, files) => new Set(files.keys()),
+    detectInlined: (_m, files) => (files.get('dist/extension.js') ?? '').split('\n').filter(Boolean).map((l) => { const [name, v] = l.split('@'); return { name, version: v, evidence: [{ kind: 'bundler-comment', file: 'dist/extension.js' }] } }),
+    lockAtRefs: async () => null
+  }
+  const vulns = { 'lodash@4.17.15': ['GHSA-l'], 'ws@8.0.0': ['GHSA-w'] }
+  const base = 'https://open-vsx.org/api/pub/ext'
+  const fetch = async (url, init) => {
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (vulns[`${q.package.name}@${q.version}`] ?? []).map((id) => ({ id })) })) }) }
+    if (url === `${base}/versions?size=50`) return { status: 200, text: async () => JSON.stringify({ versions: { '2.0.0': '', '1.0.0': '' } }) }
+    if (url === `${base}/2.0.0`) return { status: 200, text: async () => JSON.stringify({ version: '2.0.0', verified: true, files: { download: `${base}/2.0.0/file/x.vsix` } }) }
+    return { status: 404, text: async () => '' }
+  }
+  // 1.0.0 ships lodash 4.17.15 and inlines ws 8.0.0; 2.0.0 inlines that lodash and ships that ws.
+  const r = await auditVsix([{ path: 'a.vsix', bytes: vsixOf('1.0.0', 'ws@8.0.0\n', [['lodash', '4.17.15']]) }], { fetch, detection, bytes: async () => vsixOf('2.0.0', 'lodash@4.17.15\nother@1.0.0\n', [['ws', '8.0.0']]) })
+  assert.deepEqual(r.extensions[0].remedy.stillAffected.sort(), ['lodash@4.17.15', 'ws@8.0.0 (inlined)'])
+  assert.deepEqual(r.extensions[0].remedy.notShipped, [])
 })
