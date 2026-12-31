@@ -7,7 +7,7 @@ import { inlinedPackages, loadDetection, type Detection, type InlinedFound } fro
 import { osvAdvisories, type Fetcher } from './osv.js'
 import { openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
-import { checkVersion, nearbyReleases, type Fingerprinting, type VersionCheck } from './deep.js'
+import { checkVersion, nearby, releaseLine, type Fingerprinting, type VersionCheck } from './deep.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
@@ -217,15 +217,18 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
       const version = i.version
       const finding = r.findings.find((f) => f.how === 'inlined' && f.package === i.name && f.version === version)
       try {
-        const releases = await nearbyReleases(i.name, version, fetcher)
-        if (releases === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
+        const line = await releaseLine(i.name, version, fetcher)
+        const releases = line === null ? null : nearby(line, version)
+        if (line === null || releases === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
         const errors: string[] = []
         const adv = await osvAdvisories(releases.map((v) => ({ name: i.name, version: v })), fetcher, errors)
         // A clean version whose neighbours are clean too: nothing the check could change.
         if (finding === undefined && !releases.some((v) => (adv.get(`${i.name}@${v}`) ?? []).length > 0)) continue
         // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
         const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
-        const c = await checkVersion(i.name, version, releases, code, fp, printsOf)
+        const c = await checkVersion(i.name, version, line, code, fp, printsOf)
+        // The closer release can lie beyond the first window (its advisories not asked yet).
+        if (c.closest !== undefined && !adv.has(`${i.name}@${c.closest}`)) for (const [k, v] of await osvAdvisories([{ name: i.name, version: c.closest }], fetcher, errors)) adv.set(k, v)
         const check: VersionCheck = { result: c.result, lockfileVersion: version, compared: c.compared, ...(c.closest !== undefined ? { closest: c.closest, closestAdvisories: adv.get(`${i.name}@${c.closest}`) ?? null } : {}) }
         if (finding !== undefined) finding.versionCheck = check
         else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {

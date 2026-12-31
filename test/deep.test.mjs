@@ -93,3 +93,12 @@ test('CycloneDX: refuted findings left out, candidate-set packages listed with t
   assert.deepEqual(nested.map((c) => [c.name, c.version ?? null]), [['cross-spawn', '7.0.6'], ['semver', null]])
   assert.deepEqual(bom.vulnerabilities.map((v) => [v.id, v.affects.map((a) => a.ref)]), [['GHSA-s', [nested[1]['bom-ref']]]])
 })
+
+test('checkVersion: the search extends while the best match is at the edge of the releases compared', async () => {
+  // Releases 1.0.0 ... 1.0.19; release i has prints 0..i+2 (each adds code); the bundle holds release 2's code only.
+  const line = Array.from({ length: 20 }, (_, i) => `1.0.${i}`)
+  const ps = async (_n, v) => ({ prints: expand(Array.from({ length: Number(v.split('.')[2]) + 3 }, (_, k) => k)) })
+  const c = await checkVersion('pkg', '1.0.15', line, ['0,1,2,3,4'], fp, ps)
+  assert.equal(c.result, 'closer')
+  assert.equal(c.closest, '1.0.2')
+})
