@@ -59,6 +59,7 @@ repository (vscode-go keeps it in extension/) and gitlab.com raise that to 1,433
 
 Lesson (precision): a lockfile describes the extension's own build. GitLab Workflow copies a prebuilt language-server
 bundle from a dependency; its lockfile pins cross-spawn 7.0.6 (affected), but the bundled code matches 7.1.2 (fixed)
-by fingerprints. So findings whose version comes from a lockfile are checked against the code by default (lockfile
-version vs. up to 5 releases on each side): of 21 such findings, 10 confirmed, 2 closer to another release (1 of them
-refuted), 9 cannot be told (packages partly bundled).
+by fingerprints. So versions from a lockfile are checked against the code by default (lockfile version vs. nearby
+releases, the search extending while the best match is at its edge): of 20 such findings, 9 confirmed, 2 closer to
+another release (1 refuted), 9 cannot be told (packages partly bundled); and 1 finding added (protobufjs: lockfile 7.6.6,
+code 7.5.5, affected).

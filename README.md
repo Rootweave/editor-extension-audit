@@ -104,10 +104,12 @@ repository root on GitHub; with tags found by name, the extension's folder in
 its repository, and gitlab.com, 1,433 (`lockfile-2026-12-31-*.jsonl`), 168
 with several candidate versions, and 646 without a version (no tag for the
 release, or no lockfile in the repository); findings went from 53 to 58.
-Of the 21 findings whose version came from a lockfile, the version check
-confirmed 10, found another release closer for 2 (one affected too, one not:
-GitLab's cross-spawn above), and could not tell for 9 (mostly packages of
-which a bundle holds only a part).
+Of the 20 findings whose version came from a lockfile, the version check
+confirmed 9, found another release closer for 2 (node-forge 1.4.0 instead of
+1.4.4, affected too; GitLab's cross-spawn above, refuted), and could not tell
+for 9 (mostly packages of which a bundle holds only a part); it added one
+(GitLab Workflow: the lockfile pins protobufjs 7.6.6, the bundled code is
+7.5.5's, which has advisories).
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
