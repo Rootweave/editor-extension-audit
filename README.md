@@ -116,7 +116,13 @@ per such package and can take minutes for extensions that inline hundreds of
 packages (GitLab Workflow 7.11.1 and Continue 2.1.0 together: under 4 minutes, 20
 findings added, e.g. node-forge 1.4.0 in Continue, about as close: 1.3.2,
 1.3.3). The release between two candidates is not compared, so a version
-found this way is the closest candidate, not proven exact.
+found this way is the best match among the releases compared (the closest
+candidate, then refined among the releases of its major line), not proven
+exact. Releases published after the extension version (Open VSX's date) are
+not compared, here and in the version check. Checked against the extensions'
+lockfiles at their release dates: Auto Rename Tag 0.1.10 (semver 7.3.5),
+Markdown All in One 3.6.2 (linkify-it 4.0.1), Tabnine 3.346.8
+(follow-redirects 1.15.3) - all three exact.
 
 **Remedies.** For each extension with findings, the newest stable version on
 Open VSX for the installed build's platform (a pre-release only if the

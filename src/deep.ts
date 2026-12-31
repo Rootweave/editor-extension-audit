@@ -225,3 +225,37 @@ export async function advisoryRanges (name: string, fetcher: Fetcher): Promise<O
   }
   return null
 }
+
+/** Publication times of `name`'s releases (the registry's full document; null if not readable or too large). */
+export async function releaseTimes (name: string, fetcher: Fetcher): Promise<Map<string, number> | null> {
+  if (!/^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9_.~-][\w.~-]*$/i.test(name)) return null
+  let res
+  try { res = await fetcher(`https://registry.npmjs.org/${encodeURIComponent(name)}`) } catch { return null }
+  if (res.status !== 200) return null
+  try {
+    const text = await res.text()
+    if (text.length > 64 * 1024 * 1024) return null
+    const time = (JSON.parse(text) as { time?: Record<string, unknown> }).time ?? {}
+    const out = new Map<string, number>()
+    for (const [v, t] of Object.entries(time)) { const ms = typeof t === 'string' ? Date.parse(t) : NaN; if (Number.isFinite(ms)) out.set(v, ms) }
+    return out
+  } catch { return null }
+}
+
+/** When an extension version was published on Open VSX (ms; null if not known). */
+export async function extensionPublished (publisher: string, name: string, version: string, fetcher: Fetcher): Promise<number | null> {
+  if (![publisher, name, version].every((x) => /^[\w.+-]{1,128}$/.test(x))) return null
+  try {
+    const res = await fetcher(`https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}/${encodeURIComponent(version)}`)
+    if (res.status !== 200) return null
+    const ms = Date.parse(String((JSON.parse(await res.text()) as { timestamp?: unknown }).timestamp))
+    return Number.isFinite(ms) ? ms : null
+  } catch { return null }
+}
+
+/** A bundle cannot hold a release published after the extension (two days of slack for clocks and publishing). */
+export const publishedBy = (times: Map<string, number> | null, until: number | null) => (v: string): boolean => {
+  if (times === null || until === null) return true
+  const t = times.get(v)
+  return t === undefined || t <= until + 2 * 24 * 3600 * 1000
+}

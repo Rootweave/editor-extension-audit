@@ -22,6 +22,8 @@
   status. `--no-version-check`.
 - `--deep`: inlined packages named without any version (and with OSV advisories at all) looked for by fingerprints
   among the releases around their advisories' ranges; a finding only when every close release has the advisory.
+  The closest candidate is refined among the releases of its major line; releases published after the extension
+  version (Open VSX) are not compared (also in the version check).
 - CycloneDX 1.6 output (extensions with their packages nested; inlined packages and candidate sets too), also for
   `.vsix` files.
 - `recommended [DIR]`: the extensions a project recommends (`.vscode/extensions.json`, `*.code-workspace`), newest

@@ -73,3 +73,14 @@ test('recommendations: .code-workspace files too (in DIR, or DIR itself)', () =>
   assert.throws(() => recommendations(only), /not a list/)
   assert.equal(recommendations(mkdtempSync(join(tmpdir(), 'eea-none-'))), null)
 })
+
+test('publishedBy: releases published after the extension are left out (two days of slack); unknown times keep all', async () => {
+  const { publishedBy } = await import('../dist/deep.js')
+  const day = 24 * 3600 * 1000
+  const times = new Map([['1.0.0', 0], ['1.1.0', 10 * day], ['1.2.0', 20 * day]])
+  const ok = publishedBy(times, 11 * day)
+  assert.deepEqual(['1.0.0', '1.1.0', '1.2.0', '9.9.9'].filter(ok), ['1.0.0', '1.1.0', '9.9.9'])
+  assert.equal(publishedBy(times, 18 * day + 1)('1.2.0'), true)
+  assert.equal(publishedBy(null, 0)('1.2.0'), true)
+  assert.equal(publishedBy(times, null)('1.2.0'), true)
+})
