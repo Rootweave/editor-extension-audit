@@ -102,12 +102,12 @@ test('vsix audit with inlined packages, and the remedy for them in the newer Ope
   assert.equal(r3.extensions.length, 0)
 })
 
-test('version tags from the ref advertisement: exact first, then tags with the version as a part, naming the extension first', async () => {
+test('version tags from the ref advertisement: exact first, then tags with the version as a part (own or generic prefix, no pre-release), naming the extension first', async () => {
   const { versionTags } = await import('../dist/inlined.js')
   const sha = 'a'.repeat(40)
-  const refs = ['refs/heads/main', 'refs/tags/v1.2.30', 'refs/tags/other@1.2.3', 'refs/tags/myext@1.2.3', 'refs/tags/v1.2.3-vsix', 'refs/tags/v1.2.3-vsix^{}', 'refs/tags/1.2.3.1'].map((r) => `003f${sha} ${r}\n`).join('')
+  const refs = ['refs/heads/main', 'refs/tags/v1.2.30', 'refs/tags/other@1.2.3', 'refs/tags/myext@1.2.3', 'refs/tags/v1.2.3-vsix', 'refs/tags/v1.2.3-vsix^{}', 'refs/tags/1.2.3.1', 'refs/tags/v1.2.3-rc.1', 'refs/tags/1.2.3-beta', 'refs/tags/server-v1.2.3'].map((r) => `003f${sha} ${r}\n`).join('')
   const fetcher = async (url) => (url === 'https://github.com/o/r.git/info/refs?service=git-upload-pack' ? { status: 200, text: async () => `001e# service=git-upload-pack\n0000${refs}0000` } : { status: 404, text: async () => '' })
-  assert.deepEqual(await versionTags('https://github.com/o/r', '1.2.3', fetcher, 'myext'), ['myext@1.2.3', 'other@1.2.3', 'v1.2.3-vsix'])
+  assert.deepEqual(await versionTags('https://github.com/o/r', '1.2.3', fetcher, 'myext'), ['myext@1.2.3', 'v1.2.3-vsix'])
   assert.equal(await versionTags('https://github.com/o/x', '1.2.3', fetcher), null)
   assert.equal(await versionTags('https://github.com/../x', '1.2.3', fetcher), null)
   assert.equal(await versionTags('https://example.com/o/r', '1.2.3', fetcher), null)
@@ -136,7 +136,7 @@ test('lockfile in a folder of the repository: found by the extension package.jso
   const notes = []
   const ext = { id: 'pub.ext', publisher: 'pub', name: 'ext', version: '1.2.3', path: '/x', editor: 'vsix' }
   const found = await inlinedPackages(ext, { repository: 'https://github.com/o/r' }, detection, fetcher, notes, [])
-  assert.deepEqual(calls, [[null, ['release-v1.2.3']], ['extension', ['release-v1.2.3']]])
+  assert.deepEqual(calls, [['extension', ['release-v1.2.3']]])
   assert.deepEqual(found.map((i) => [i.name, i.version]), [['ws', '8.17.1']])
   assert.deepEqual(notes, [])
 })
@@ -156,4 +156,30 @@ test('GitLab-hosted extension: tags from gitlab.com, lockfile through the detect
   const found = await inlinedPackages(ext, { repository: 'https://gitlab.com/g/sub/ext' }, detection, fetcher, [], [])
   assert.deepEqual(seen, [['v7.11.1']])
   assert.deepEqual(found.map((i) => [i.name, i.version]), [['ws', '8.18.0']])
+})
+
+test('root lockfile used only when the root package.json is the extension\'s; else the extension folder', async () => {
+  const sha = 'd'.repeat(40)
+  const files = {
+    'https://github.com/o/r.git/info/refs?service=git-upload-pack': `003f${sha} refs/tags/v2.0.0\n0000`,
+    'https://raw.githubusercontent.com/o/r/v2.0.0/package.json': JSON.stringify({ name: 'tooling-root', private: true }),
+    'https://raw.githubusercontent.com/o/r/v2.0.0/client/package.json': JSON.stringify({ publisher: 'p', name: 'lsp' })
+  }
+  const fetcher = async (url) => (url in files ? { status: 200, text: async () => files[url] } : { status: 404, text: async () => '' })
+  const dirs = []
+  const detection = {
+    packageFiles: () => new Map(),
+    reachableFiles: () => new Set(),
+    detectInlined: () => [{ name: 'ws', version: null, evidence: [{ kind: 'sourcemap', file: 'out/x.js.map' }] }],
+    repositoryLocation: () => ({ repository: 'o/r', raw: (ref, file) => `https://raw.githubusercontent.com/o/r/${ref}/${file}` }),
+    lockAtRefs: async (_l, repo) => { dirs.push(repo?.directory ?? null); return null }
+  }
+  const ext = { id: 'p.lsp', publisher: 'p', name: 'lsp', version: '2.0.0', path: '/x', editor: 'vsix' }
+  await inlinedPackages(ext, { repository: 'https://github.com/o/r' }, detection, fetcher, [], [])
+  assert.deepEqual(dirs, ['client'])
+  // The root package.json is the extension's: the root.
+  files['https://raw.githubusercontent.com/o/r/v2.0.0/package.json'] = JSON.stringify({ publisher: 'P', name: 'LSP' })
+  dirs.length = 0
+  await inlinedPackages(ext, { repository: 'https://github.com/o/r' }, detection, fetcher, [], [])
+  assert.deepEqual(dirs, [null])
 })

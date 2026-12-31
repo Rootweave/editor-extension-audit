@@ -50,13 +50,18 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
     const tags = web !== null ? await versionTags(web, ext.version, fetcher, ext.name) : null
     const refs: Array<[string, 'tag']> = (tags !== null && tags.length > 0 ? tags : [`v${ext.version}`, ext.version]).map((t) => [t, 'tag'])
     const label = `${ext.id}@${ext.version}`
-    const first: string[] = []
-    let lock = await detection.lockAtRefs(label, manifest.repository, refs, fetcher, first, errors)
-    // None at the root (or the manifest's directory): the extension may live in a folder of its repository
-    // (extension/, client/, packages/NAME, ...); found by its package.json at the first tag.
-    const dir = lock === null && location !== null && web !== null && tags !== null && tags.length > 0 && !hasDirectory(manifest.repository) ? await extensionFolder(location.raw, tags[0] as string, ext, fetcher) : null
-    if (dir !== null) lock = await detection.lockAtRefs(label, { type: 'git', url: web as string, directory: dir }, refs, fetcher, notes, errors)
-    else notes.push(...first)
+    // Where the extension lives in its repository: the root if its package.json there is the extension's, else a folder
+    // whose package.json is (extension/, client/, packages/NAME, ...), else the root (a root lockfile can belong to other
+    // tooling or the server half of a language server repository).
+    let repositoryField = manifest.repository
+    if (location !== null && web !== null && tags !== null && tags.length > 0 && !hasDirectory(manifest.repository)) {
+      const tag = tags[0] as string
+      if (await isExtensionAt(location.raw, tag, '', ext, fetcher) !== true) {
+        const dir = await extensionFolder(location.raw, tag, ext, fetcher)
+        if (dir !== null) repositoryField = { type: 'git', url: web, directory: dir }
+      }
+    }
+    const lock = await detection.lockAtRefs(label, repositoryField, refs, fetcher, notes, errors)
     for (const i of out.filter((x) => x.version === null)) {
       const vs = [...(lock?.versions.get(i.name) ?? [])].sort(compareVersions)
       if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) { i.candidates = vs; i.how.push('upstream-lockfile') }
@@ -66,6 +71,8 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
 }
 
 const MAX_REFS = 20 * 1024 * 1024
+/** Words a release tag may put before the version (release-v1.2.3, extensions-1.2.3, vscode/v1.2.3). */
+const GENERIC = new Set(['release', 'releases', 'rel', 'version', 'ver', 'tag', 'vscode', 'extension', 'extensions', 'vsix', 'stable', 'v'])
 const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
@@ -85,10 +92,21 @@ export async function versionTags (web: string, version: string, fetcher: Fetche
   const tags = new Set<string>()
   for (const m of text.matchAll(/[0-9a-f]{40} refs\/tags\/([^\s\0^]{1,200})/g)) tags.add(m[1] as string)
   const exact = [`v${version}`, version].filter((t) => tags.has(t))
-  const part = new RegExp(`(^|[^0-9A-Za-z.])v?${escape(version)}($|[^0-9A-Za-z.])`)
-  // In a monorepo several packages can have that version: tags naming the extension first.
-  const named = (t: string): number => (name !== '' && t.toLowerCase().includes(name.toLowerCase()) ? 0 : 1)
-  const others = [...tags].filter((t) => !exact.includes(t) && part.test(t)).sort((a, b) => named(a) - named(b) || a.length - b.length || (a < b ? -1 : 1))
+  const part = new RegExp(`^(.*?)v?${escape(version)}($|[^0-9A-Za-z.].*$)`)
+  const norm = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // What may come before the version: nothing, a generic word, or the extension's name (another package's tag in a
+  // monorepo, core@1.0.0, would give another package's lockfile state); after it: not a pre-release (-rc.1, -beta).
+  const ownPrefix = (prefix: string): boolean => {
+    const p = norm(prefix)
+    return p === '' || GENERIC.has(p) || (name !== '' && (norm(name).includes(p) || p.includes(norm(name))))
+  }
+  const preRelease = (suffix: string): boolean => /^-(?:\d|(?:rc|alpha|beta|pre|preview|next|canary|dev|nightly|insiders?|snapshot)(?![a-z]))/i.test(suffix)
+  const named = (t: string): number => (name !== '' && norm(t).includes(norm(name)) ? 0 : 1)
+  const others = [...tags].filter((t) => {
+    if (exact.includes(t)) return false
+    const m = part.exec(t)
+    return m !== null && ownPrefix(m[1] as string) && !preRelease(m[2] as string)
+  }).sort((a, b) => named(a) - named(b) || a.length - b.length || (a < b ? -1 : 1))
   return [...exact, ...others].slice(0, 4)
 }
 
@@ -97,17 +115,20 @@ const hasDirectory = (repository: unknown): boolean => typeof repository === 'ob
 /** Folders where repositories keep a VS Code extension next to other code. */
 const FOLDERS = (name: string): string[] => ['extension', 'client', 'vscode', 'editors/vscode', 'packages/vscode', `packages/${name}`, `extensions/${name}`, 'apps/vscode', `apps/${name}`]
 
-/** The folder of the repository (`raw`: its file URLs) at `tag` whose package.json is this extension's (same publisher and name), or null. */
-export async function extensionFolder (raw: (ref: string, file: string) => string, tag: string, ext: { publisher: string, name: string }, fetcher: Fetcher): Promise<string | null> {
+/** Whether `dir` ('' = root) of the repository at `tag` holds this extension's package.json (null: none readable). */
+export async function isExtensionAt (raw: (ref: string, file: string) => string, tag: string, dir: string, ext: { publisher: string, name: string }, fetcher: Fetcher): Promise<boolean | null> {
   if (!/^[\w.@/+-]{1,200}$/.test(tag) || tag.split('/').some((x) => x === '' || x === '.' || x === '..')) return null
-  for (const dir of [...new Set(FOLDERS(ext.name))]) {
-    if (!/^[\w./-]+$/.test(dir) || dir.split('/').includes('..')) continue
-    try {
-      const res = await fetcher(raw(tag, `${dir}/package.json`))
-      if (res.status !== 200) continue
-      const m = JSON.parse(await res.text()) as { name?: unknown, publisher?: unknown }
-      if (typeof m.name === 'string' && typeof m.publisher === 'string' && m.name.toLowerCase() === ext.name.toLowerCase() && m.publisher.toLowerCase() === ext.publisher.toLowerCase()) return dir
-    } catch {}
-  }
+  if (dir !== '' && (!/^[\w./-]+$/.test(dir) || dir.split('/').some((x) => x === '' || x === '.' || x === '..'))) return null
+  try {
+    const res = await fetcher(raw(tag, dir === '' ? 'package.json' : `${dir}/package.json`))
+    if (res.status !== 200) return null
+    const m = JSON.parse(await res.text()) as { name?: unknown, publisher?: unknown }
+    return typeof m.name === 'string' && typeof m.publisher === 'string' && m.name.toLowerCase() === ext.name.toLowerCase() && m.publisher.toLowerCase() === ext.publisher.toLowerCase()
+  } catch { return null }
+}
+
+/** The folder of the repository (`raw`: its file URLs) at `tag` whose package.json is this extension's, or null. */
+export async function extensionFolder (raw: (ref: string, file: string) => string, tag: string, ext: { publisher: string, name: string }, fetcher: Fetcher): Promise<string | null> {
+  for (const dir of [...new Set(FOLDERS(ext.name))]) if (await isExtensionAt(raw, tag, dir, ext, fetcher) === true) return dir
   return null
 }
