@@ -44,7 +44,7 @@ Options:
   --help             print this help
 
 Exit status: 0 nothing found, 1 findings, 2 incomplete or wrong usage.
-Inlined packages need @rootweave/inlined-dependency-audit next to this package.`
+Inlined packages are found with @rootweave/inlined-dependency-audit (a dependency).`
 
 const FLAGS = new Set(['--json', '--cyclonedx', '--no-remedy', '--no-version-check', '--deep'])
 const WITH_VALUE = new Set(['--home', '--extensions-dir'])
@@ -127,7 +127,7 @@ async function main (argv: string[]): Promise<number> {
   }
   for (const w of [...warnings, ...result.warnings]) warn(`warning: ${w}`)
   if (result.notes.length > 0) warn(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (versions or remedies that could not be determined; see "notes" in --json)`)
-  if (!result.inlinedDetection && !flags.has('--json') && !flags.has('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: install @rootweave/inlined-dependency-audit next to this package for that')
+  if (!result.inlinedDetection && !flags.has('--json') && !flags.has('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: @rootweave/inlined-dependency-audit could not be loaded')
   if (flags.has('--cyclonedx')) {
     let version = '0.0.0'
     try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}

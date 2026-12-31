@@ -1,8 +1,7 @@
 {
   "name": "@rootweave/editor-extension-audit",
-  "version": "0.0.0",
-  "private": true,
-  "description": "The npm packages inside your installed editor extensions (VS Code, Cursor, Windsurf), with versions and advisories (not released yet)",
+  "version": "0.1.0",
+  "description": "The npm packages inside your installed editor extensions (VS Code, Cursor, Windsurf, VSCodium): shipped and inlined, with versions, OSV advisories and Open VSX remedies",
   "keywords": [
     "vscode",
     "cursor",
@@ -39,5 +38,8 @@
   "devDependencies": {
     "@types/node": "22.20.8",
     "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "@rootweave/inlined-dependency-audit": "^0.1.1"
   }
 }

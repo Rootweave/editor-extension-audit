@@ -1,6 +1,6 @@
 # Why: auditing the npm packages inside installed editor extensions
 
-Status: started 2026-12-30 (not released).
+Status: started 2026-12-30; first release 0.1.0 on 2026-12-31.
 
 ## Who needs it, how I know
 

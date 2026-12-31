@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-31)
+
+First release.
 
 - Installed extensions of VS Code, Insiders, Cursor, Windsurf, VSCodium, Positron, OpenVSCode Server and their remote servers (also Codespaces),
   using `extensions.json` and `.obsolete`; the folder `VSCODE_EXTENSIONS` or `VSCODE_PORTABLE` names; `--extensions-dir`.

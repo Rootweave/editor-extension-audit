@@ -1,6 +1,7 @@
 # editor-extension-audit
 
-**Not released yet.** Work in progress; nothing is published on npm.
+Version 0.1.0, the first release: the command-line interface, the JSON
+output and the library API may still change.
 
 Editor extensions (VS Code, Cursor, Windsurf, VSCodium, Positron,
 code-server) run with your user's rights, and most are JavaScript that
@@ -12,20 +13,31 @@ editor-extension-audit lists the npm packages inside the extensions installed
 on a machine (or inside `.vsix` files), with their versions and OSV
 advisories, and says whether the newest version on Open VSX still has them.
 
-## Usage (on `main`)
+## Usage
+
+Node.js 22 or later. Run it with npx (nothing to install), or install it
+globally: `npm install -g @rootweave/editor-extension-audit`.
 
 ```
-npm ci && npm run build
-node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped and inlined npm packages with OSV advisories
-node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
-node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
-node dist/cli.js recommended [DIR]          # the extensions a project recommends (from Open VSX)
-node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
-node dist/cli.js [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
-node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
-node dist/cli.js --no-version-check         # without the fingerprint check of versions from lockfiles
-node dist/cli.js --deep                     # also look for versions of inlined packages named without any (slow)
+npx @rootweave/editor-extension-audit [--home DIR] [--json]      # installed extensions: shipped and inlined npm packages with OSV advisories
+npx @rootweave/editor-extension-audit list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
+npx @rootweave/editor-extension-audit vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
+npx @rootweave/editor-extension-audit recommended [DIR]          # the extensions a project recommends (from Open VSX)
+npx @rootweave/editor-extension-audit --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
+npx @rootweave/editor-extension-audit [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
+npx @rootweave/editor-extension-audit --no-remedy                # without the Open VSX lookup of newer versions
+npx @rootweave/editor-extension-audit --no-version-check         # without the fingerprint check of versions from lockfiles
+npx @rootweave/editor-extension-audit --deep                     # also look for versions of inlined packages named without any (slow)
 ```
+
+In CI, for the extensions a repository recommends (GitHub Actions step; exit
+status 1 when a recommended extension ships or inlines a vulnerable package):
+
+```yaml
+- run: npx --yes @rootweave/editor-extension-audit@0.1.0 recommended .
+```
+
+From a checkout: `npm ci && npm run build`, then `node dist/cli.js`.
 
 Example (Tailwind CSS IntelliSense 0.16.0 and Quarto 1.142.0 from Open VSX,
 2026-12-31, `--no-remedy`):
@@ -73,9 +85,9 @@ and `client/`), without following symbolic links.
 **Inlined packages**, bundled into the extension's own files, through
 [inlined-dependency-audit](https://github.com/Rootweave/inlined-dependency-audit)'s
 detection (bundler comments, sourcemaps, versioned paths, license banners).
-That package must be installed next to this one (it is not on npm yet; until
-then inlined packages are not looked for, and the output says so). By the
-measurements below, inlined packages are the larger part.
+It is a dependency of this package (if it is missing, inlined packages are not
+looked for, and the output says so). By the measurements below, inlined
+packages are the larger part.
 
 **Versions from the extension's repository.** Most bundles name packages
 without versions. Their versions then come from the lockfile in the
