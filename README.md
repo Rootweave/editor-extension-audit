@@ -26,7 +26,9 @@ node dist/cli.js --no-version-check         # without the fingerprint check of v
 ```
 
 Exit status: 0 nothing found, 1 findings, 2 the audit is incomplete (an
-advisory lookup failed, a file could not be read).
+advisory, lockfile or tag lookup failed, or a `.vsix` file could not be
+read). Files inside an extension that could not be read, or were too large,
+are listed as warnings.
 
 ## What it finds
 
@@ -79,10 +81,10 @@ affected nearby release better becomes a finding. Example: GitLab Workflow
 
 **Remedies.** For each extension with findings, the newest stable version on
 Open VSX for the installed build's platform (a pre-release only if the
-installed one is): each finding is fixed there (a copy without advisories),
+installed one is; for `.vsix` files both come from `extension.vsixmanifest`): each finding is fixed there (a copy without advisories),
 no longer there, still affected (a copy with one of the same advisories), has
 other advisories, or cannot be told (the newer files name the package without
-a version, or name nothing at all). Packages are looked for in both its
+a version, name nothing at all, or could not all be read). Packages are looked for in both its
 `node_modules` and its bundles. Extensions only on Microsoft's Marketplace get
 no remedy (its terms limit the use of its offerings to Microsoft's products).
 

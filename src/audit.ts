@@ -107,7 +107,7 @@ export async function auditExtensions (extensions: Extension[], options: AuditOp
     const shipped = shippedPackages(e.path, warnings)
     let inlined: InlinedFound[] | null = null
     if (detection !== null) {
-      try { inlined = await inlinedPackages(e, manifestOf(e.path), detection, fetcher, notes, errors) } catch (err) { errors.push(`${e.id}: inlined packages not read (${message(err)})`) }
+      try { inlined = await inlinedPackages(e, manifestOf(e.path), detection, fetcher, notes, errors, undefined, warnings) } catch (err) { errors.push(`${e.id}: inlined packages not read (${message(err)})`) }
     }
     items.push({ extension: e, shipped, inlined, read: fileReader(e.path) })
   }
@@ -128,7 +128,7 @@ export async function auditVsix (files: Array<{ path: string, bytes: Uint8Array 
     let v
     try { v = readVsix(f.bytes, vw, detection !== null) } catch (e) { errors.push(`${f.path}: ${message(e)}`); continue }
     warnings.push(...vw.map((w) => `${f.path}: ${w}`))
-    const extension: Extension = { id: `${v.publisher}.${v.name}`.toLowerCase(), publisher: v.publisher, name: v.name, version: v.version, path: f.path, editor: 'vsix' }
+    const extension: Extension = { id: `${v.publisher}.${v.name}`.toLowerCase(), publisher: v.publisher, name: v.name, version: v.version, path: f.path, editor: 'vsix', ...(v.targetPlatform !== undefined ? { targetPlatform: v.targetPlatform } : {}), ...(v.preRelease === true ? { preRelease: true } : {}) }
     let inlined: InlinedFound[] | null = null
     if (detection !== null) {
       try { inlined = await inlinedPackages(extension, v.manifest, detection, fetcher, notes, errors, v.files) } catch (err) { errors.push(`${f.path}: inlined packages not read (${message(err)})`) }

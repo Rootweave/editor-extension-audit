@@ -57,7 +57,9 @@ export function shippedPackages (extensionPath: string, warnings: string[] = [],
       if (st.isFile() && e === 'package.json') {
         const root = packageRootOf(rel)
         if (root !== null && st.size <= 4 * 1024 * 1024) {
-          const pkg = packageOf(readFileSync(p, 'utf8'), root, warnings)
+          let text: string
+          try { text = readFileSync(p, 'utf8') } catch (err) { warnings.push(`${p}: not readable (${err instanceof Error ? err.message : String(err)})`); continue }
+          const pkg = packageOf(text, root, warnings)
           if (pkg !== null) out.push(pkg)
         }
         continue

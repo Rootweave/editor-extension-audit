@@ -47,8 +47,8 @@ export const loadDetection: DetectionLoader = async () => {
  * The packages inlined into an extension's files (`files`: relative path -> text; default: read from `ext.path`),
  * versions from the files, else the extension repository's lockfile at its version tag.
  */
-export async function inlinedPackages (ext: Extension, manifest: { repository?: unknown, version?: unknown }, detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], given?: Map<string, string>): Promise<InlinedFound[]> {
-  const files = given ?? ownFiles(ext.path, notes)
+export async function inlinedPackages (ext: Extension, manifest: { repository?: unknown, version?: unknown }, detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], given?: Map<string, string>, warnings?: string[]): Promise<InlinedFound[]> {
+  const files = given ?? ownFiles(ext.path, warnings ?? notes)
   const found = detection.detectInlined({ ...manifest, name: `${ext.publisher}.${ext.name}` }, files, detection.reachableFiles(manifest, files))
   const out: InlinedFound[] = found.map((i) => ({ name: i.name, version: i.version, how: [...new Set(i.evidence.map((e) => e.kind))], files: [...new Set(i.evidence.map((e) => e.file))].sort() }))
   // The modules the bundler comments delimit, per package (for choosing among candidate versions).

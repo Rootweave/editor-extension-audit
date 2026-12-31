@@ -134,6 +134,8 @@ export async function openVsxRemedy (ext: Extension, affected: RemedyFinding[], 
     // Several candidate versions: affected if any of them is (it may be the one inlined).
     const versions = [...copies.filter((p) => p.name === f.package).map((p) => p.version), ...mineInlined.flatMap(versionsOf)]
     if (versions.length === 0) {
+      // Not found, but some of the newer version's files were not read: cannot tell.
+      if (contents.skipped.length > 0) { out.undetermined.push(key); continue }
       // Neither shipped nor inlined: no longer there - for an inlined finding only if the newer files name other
       // inlined packages (a bundle that names nothing says nothing), and only if they could be read.
       if (f.how === 'inlined' || inlinedOf !== undefined) {
