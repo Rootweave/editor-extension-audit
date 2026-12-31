@@ -49,3 +49,7 @@ export async function osvAdvisories (pairs: Array<{ name: string, version: strin
   }
   return out
 }
+
+/** fetch with a time limit per request (a stalled connection must not hang the audit; it fails, and the result says
+ * the audit is incomplete). */
+export const timedFetch: Fetcher = async (url, init) => await (globalThis.fetch as unknown as (u: string, i: object) => Promise<{ status: number, text: () => Promise<string> }>)(url, { ...(init ?? {}), headers: { 'user-agent': 'editor-extension-audit', ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(60_000) })

@@ -3,6 +3,7 @@
 // with OSV advisories and Open VSX remedies (see HELP).
 import { existsSync, readFileSync } from 'node:fs'
 import { openVsxLatest, recommendations } from './recommended.js'
+import { timedFetch } from './osv.js'
 import { auditExtensions, auditVsix, readVsix, refuted, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
 // Text output: control characters from extension files (names, versions, paths) are shown as "?", so a package.json
@@ -92,7 +93,7 @@ async function main (argv: string[]): Promise<number> {
     const notes: string[] = []
     const errors: string[] = []
     for (const id of ids) {
-      const latest = await openVsxLatest(id, globalThis.fetch as never, notes, errors)
+      const latest = await openVsxLatest(id, timedFetch, notes, errors)
       // Labelled by its Open VSX page.
       if (latest !== null) files.push({ path: `https://open-vsx.org/extension/${id.replace('.', '/')}/${latest.version}`, bytes: latest.bytes })
     }

@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import type { Extension } from './discover.js'
 import { inlinedPackages, loadDetection, type Detection, type InlinedFound } from './inlined.js'
-import { osvAdvisories, type Fetcher } from './osv.js'
+import { osvAdvisories, timedFetch, type Fetcher } from './osv.js'
 import { openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
 import { advisoryRanges, allReleases, checkVersion, nearby, releaseLine, searchCandidates, searchVersion, type Fingerprinting, type VersionCheck, type VersionSearch } from './deep.js'
@@ -102,7 +102,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 /** The installed extensions (folders): shipped and inlined packages, advisories, remedies. */
 export async function auditExtensions (extensions: Extension[], options: AuditOptions = {}): Promise<AuditResult> {
-  const fetcher = options.fetch ?? (globalThis.fetch as unknown as Fetcher)
+  const fetcher = options.fetch ?? timedFetch
   const detection = options.detection === undefined ? await loadDetection() : options.detection
   const warnings: string[] = []
   const errors: string[] = []
@@ -122,7 +122,7 @@ export async function auditExtensions (extensions: Extension[], options: AuditOp
 /** .vsix files (path and bytes): the same audit without unpacking them. Unreadable files are reported in `warnings`
  * (and make the result incomplete). */
 export async function auditVsix (files: Array<{ path: string, bytes: Uint8Array }>, options: AuditOptions = {}): Promise<AuditResult> {
-  const fetcher = options.fetch ?? (globalThis.fetch as unknown as Fetcher)
+  const fetcher = options.fetch ?? timedFetch
   const detection = options.detection === undefined ? await loadDetection() : options.detection
   const warnings: string[] = []
   const errors: string[] = []

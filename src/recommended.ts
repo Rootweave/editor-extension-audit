@@ -69,7 +69,8 @@ export async function openVsxLatest (id: string, fetcher: Fetcher, notes: string
   try { meta = JSON.parse(await res.text()) as typeof meta } catch { errors.push(`${id}: Open VSX answer not JSON`); return null }
   const url = meta.files?.download
   if (typeof meta.version !== 'string' || typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { errors.push(`${id}: no download on Open VSX`); return null }
-  const data = await bytes(url)
+  let data: Uint8Array | null
+  try { data = await bytes(url) } catch (e) { errors.push(`${id}@${meta.version}: .vsix not read (${e instanceof Error ? e.message : String(e)})`); return null }
   if (data === null) { errors.push(`${id}@${meta.version}: .vsix not read`); return null }
   return { version: meta.version, bytes: data }
 }

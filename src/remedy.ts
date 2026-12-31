@@ -38,7 +38,8 @@ export type BytesFetcher = (url: string) => Promise<Uint8Array | null>
 
 const MAX_VSIX = 300 * 1024 * 1024
 export const defaultBytes: BytesFetcher = async (url) => {
-  const res = await fetch(url, { headers: { 'user-agent': 'editor-extension-audit' } })
+  // Large .vsix files take a while; a stalled download must still end.
+  const res = await fetch(url, { headers: { 'user-agent': 'editor-extension-audit' }, signal: AbortSignal.timeout(300_000) })
   if (!res.ok || res.body === null) return null
   const chunks: Uint8Array[] = []
   let size = 0
