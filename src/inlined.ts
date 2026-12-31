@@ -18,6 +18,9 @@ export interface InlinedFound {
   how: string[]
   /** The extension's files that hold it (relative). */
   files: string[]
+  /** When the version check found the code closer to another release: the version the lockfile pins (`version` is
+   * the closer release). */
+  lockfileVersion?: string
 }
 
 /** The parts of @rootweave/inlined-dependency-audit used here. */

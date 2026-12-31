@@ -156,7 +156,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
       const path = i.files[0] ?? ''
       if (i.version !== null) {
         const ids = idsOf(i.name, i.version)
-        if (ids.length > 0) findings.push({ package: i.name, version: i.version, how: 'inlined', path, advisories: ids, recognizedBy: i.how })
+        if (ids.length > 0) findings.push({ package: i.name, version: i.version, how: 'inlined', path, advisories: ids, recognizedBy: [...i.how] })
       } else if (i.candidates !== undefined && i.candidates.length > 0) {
         // Only when every candidate is affected: otherwise the inlined copy may well be a safe one.
         const per = i.candidates.map((v) => idsOf(i.name, v))
@@ -231,6 +231,9 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
         // The closer release can lie beyond the first window (its advisories not asked yet).
         if (c.closest !== undefined && !adv.has(`${i.name}@${c.closest}`)) for (const [k, v] of await osvAdvisories([{ name: i.name, version: c.closest }], fetcher, errors)) adv.set(k, v)
         const check: VersionCheck = { result: c.result, lockfileVersion: version, compared: c.compared, ...(c.closest !== undefined ? { closest: c.closest, closestAdvisories: adv.get(`${i.name}@${c.closest}`) ?? null } : {}) }
+        // The code matches another release better: the package is that release in every output (inlined list,
+        // CycloneDX); the lockfile's version stays in the check.
+        if (check.result === 'closer' && check.closest !== undefined) { i.version = check.closest; i.how.push('fingerprints'); i.lockfileVersion = version }
         if (finding !== undefined) {
           finding.versionCheck = check
           // The code matches another release with advisories: the finding is about that release (the lockfile's
@@ -238,10 +241,10 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
           if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
             finding.version = check.closest
             finding.advisories = check.closestAdvisories as string[]
-            finding.recognizedBy = [...(finding.recognizedBy ?? []), 'fingerprints']
+            finding.recognizedBy = [...new Set([...(finding.recognizedBy ?? []), 'fingerprints'])]
           }
         } else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
-          r.findings.push({ package: i.name, version: check.closest, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...i.how, 'fingerprints'], versionCheck: check })
+          r.findings.push({ package: i.name, version: check.closest, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...new Set([...i.how, 'fingerprints'])], versionCheck: check })
         }
       } catch (e) { notes.push(`${r.extension.id}: ${i.name}@${version} not checked (${message(e)})`) }
     }

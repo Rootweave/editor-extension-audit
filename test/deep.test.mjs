@@ -104,3 +104,13 @@ test('checkVersion: the search extends while the best match is at the edge of th
   assert.equal(c.result, 'closer')
   assert.equal(c.closest, '1.0.2')
 })
+
+test('version check: the inlined list and CycloneDX follow the release the code matches', async () => {
+  const { toCycloneDX } = await import('../dist/index.js')
+  const e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'], '1.1.0': ['GHSA-b'] })
+  assert.deepEqual([e.inlined[0].version, e.inlined[0].lockfileVersion], ['1.1.0', '1.0.0'])
+  assert.deepEqual(e.findings[0].recognizedBy, ['bundler-comment', 'upstream-lockfile', 'fingerprints'])
+  const bom = toCycloneDX({ extensions: [e], warnings: [], notes: [], incomplete: false, inlinedDetection: true }, new Map(), '0.0.0')
+  assert.deepEqual(bom.vulnerabilities.map((v) => [v.id, v.affects.length]), [['GHSA-b', 1]])
+  assert.equal(bom.components[0].components[0].version, '1.1.0')
+})
