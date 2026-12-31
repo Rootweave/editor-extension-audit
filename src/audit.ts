@@ -7,7 +7,7 @@ import { inlinedPackages, loadDetection, type Detection, type InlinedFound } fro
 import { osvAdvisories, timedFetch, type Fetcher } from './osv.js'
 import { compareVersions, openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
-import { advisoryRanges, allReleases, checkVersion, extensionPublished, nearby, publishedBy, releaseLine, releaseTimes, searchCandidates, searchVersion, type Fingerprinting, type VersionCheck, type VersionSearch } from './deep.js'
+import { advisoryRanges, allReleases, checkVersion, extensionPublished, nearby, publishedBy, releaseTimes, searchCandidates, searchVersion, type Fingerprinting, type VersionCheck, type VersionSearch } from './deep.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
@@ -173,8 +173,9 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
     }
     return { extension, shipped: shipped.length, ...(inlined !== null ? { inlined } : {}), findings, ...(possible.length > 0 ? { possible } : {}) }
   })
-  if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes, errors)
-  if (options.deep === true && detection !== null) await searchVersions(items, results, detection, fetcher, notes, errors)
+  const runCache = new RunCache(fetcher)
+  if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes, errors, runCache)
+  if (options.deep === true && detection !== null) await searchVersions(items, results, detection, fetcher, notes, errors, runCache)
   // Remedies: the newest version on Open VSX, and what happens there to each finding (inlined ones through the same
   // detection on the newer .vsix).
   if (options.remedy !== false) {
@@ -211,7 +212,7 @@ const fingerprinting = (d: Detection): Fingerprinting | null =>
  * and those without when a nearby release has advisories (the bundle may hold that one: then a finding is added for
  * it, its version the closer release's).
  */
-async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[]): Promise<void> {
+async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], runCache: RunCache): Promise<void> {
   const fp = fingerprinting(detection)
   if (fp === null) { notes.push('version check: the installed inlined-dependency-audit has no fingerprints'); return }
   const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
@@ -227,15 +228,15 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
       const version = i.version as string
       const finding = r.findings.find((f) => f.how === 'inlined' && f.package === i.name && f.version === version)
       try {
-        // Releases published after the extension cannot be in its bundle.
-        const fullLine = await releaseLine(i.name, version, fetcher)
-        const ok = fullLine === null ? null : publishedBy(await releaseTimes(i.name, fetcher), await publishedOf(r.extension, fetcher))
-        const line = fullLine === null || ok === null ? null : fullLine.filter((v) => v === version || ok(v))
-        const releases = line === null ? null : nearby(line, version)
-        if (line === null || releases === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
-        const adv = await osvAdvisories(releases.map((v) => ({ name: i.name, version: v })), fetcher, errors)
+        const all = await runCache.releases(i.name)
+        const fullLine = all === null || !all.includes(version) ? null : all.filter((v) => major(v) === major(version))
+        if (fullLine === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
+        const adv = await osvAdvisories(nearby(fullLine, version).map((v) => ({ name: i.name, version: v })), fetcher, errors)
         // A clean version whose neighbours are clean too: nothing the check could change. (Not known: errors says so.)
-        if (finding === undefined && !releases.some((v) => (adv.get(`${i.name}@${v}`) ?? []).length > 0)) continue
+        if (finding === undefined && !nearby(fullLine, version).some((v) => (adv.get(`${i.name}@${v}`) ?? []).length > 0)) continue
+        // Releases published after the extension cannot be in its bundle.
+        const ok = await runCache.publishedFilter(i.name, r.extension)
+        const line = fullLine.filter((v) => v === version || ok(v))
         // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
         const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
         const c = await checkVersion(i.name, version, line, code, fp, printsOf)
@@ -282,16 +283,30 @@ async function namesWithAdvisories (names: string[], fetcher: Fetcher, errors: s
 /** A finding whose lockfile version the bundle's code contradicts, the closer release having no advisories at all. */
 export const refuted = (f: ExtensionFinding): boolean => f.versionCheck?.result === 'closer' && f.versionCheck.closest !== f.version && Array.isArray(f.versionCheck.closestAdvisories) && f.versionCheck.closestAdvisories.length === 0
 
-/** When each extension version was published (Open VSX), cached per run. */
-const publishedCache = new Map<string, Promise<number | null>>()
-const publishedOf = (e: Extension, fetcher: Fetcher): Promise<number | null> => {
-  const key = `${e.id}@${e.version}`
-  if (!publishedCache.has(key)) publishedCache.set(key, extensionPublished(e.publisher, e.name, e.version, fetcher))
-  return publishedCache.get(key) as Promise<number | null>
+/** The major line: 2 for 2.x, 0.4 for 0.4.x (below 1.0 the minor version is the breaking one). */
+const major = (v: string): string => { const [a = '', b = ''] = v.split('.'); return a === '0' ? `0.${b}` : a }
+
+/** Per audit run: release lists, release times and extension publication dates, each fetched once. */
+class RunCache {
+  private readonly cache = new Map<string, Promise<unknown>>()
+  constructor (private readonly fetcher: Fetcher) {}
+  private once<T> (key: string, get: () => Promise<T>): Promise<T> {
+    if (!this.cache.has(key)) this.cache.set(key, get())
+    return this.cache.get(key) as Promise<T>
+  }
+
+  releases (name: string): Promise<string[] | null> { return this.once(`r\0${name}`, async () => await allReleases(name, this.fetcher)) }
+  /** Which releases of `name` the extension could hold: not published after it (all, if either date is unknown; the
+   * full registry document is fetched only when the extension's date is known). */
+  async publishedFilter (name: string, e: Extension): Promise<(v: string) => boolean> {
+    const until = await this.once(`p\0${e.id}@${e.version}`, async () => await extensionPublished(e.publisher, e.name, e.version, this.fetcher))
+    if (until === null) return () => true
+    return publishedBy(await this.once(`t\0${name}`, async () => await releaseTimes(name, this.fetcher)), until)
+  }
 }
 
 /** --deep: inlined packages named without any version, with OSV advisories at all, looked for among their releases. */
-async function searchVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[]): Promise<void> {
+async function searchVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], runCache: RunCache): Promise<void> {
   const fp = fingerprinting(detection)
   if (fp === null) { notes.push('--deep: the installed inlined-dependency-audit has no fingerprints'); return }
   const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
@@ -299,7 +314,7 @@ async function searchVersions (items: Item[], results: ExtensionResult[], detect
   const names = await namesWithAdvisories([...new Set(items.flatMap((x) => (x.inlined ?? []).filter(unversioned).map((i) => i.name)))], fetcher, errors)
   if (names === null) return
   // Per package name (shared by extensions): its releases worth comparing and their advisories.
-  const perName = new Map<string, { all: string[], times: Map<string, number> | null, candidates: string[], adv: Map<string, string[] | null> } | null>()
+  const perName = new Map<string, { all: string[], candidates: string[], adv: Map<string, string[] | null> } | null>()
   for (let k = 0; k < results.length; k++) {
     const r = results[k] as ExtensionResult
     const item = items[k] as Item
@@ -307,24 +322,25 @@ async function searchVersions (items: Item[], results: ExtensionResult[], detect
       if (!names.has(i.name)) continue
       try {
         if (!perName.has(i.name)) {
-          const [all, ranges] = [await allReleases(i.name, fetcher), await advisoryRanges(i.name, fetcher)]
+          const [all, ranges] = [await runCache.releases(i.name), await advisoryRanges(i.name, fetcher)]
           if (all === null || ranges === null) { errors.push(`${i.name}: releases or advisories not read (--deep)`); perName.set(i.name, null) } else {
             const candidates = searchCandidates(all, ranges)
-            perName.set(i.name, { all, times: await releaseTimes(i.name, fetcher), candidates, adv: await osvAdvisories(candidates.map((version) => ({ name: i.name, version })), fetcher, errors) })
+            perName.set(i.name, { all, candidates, adv: await osvAdvisories(candidates.map((version) => ({ name: i.name, version })), fetcher, errors) })
           }
         }
         const data = perName.get(i.name)
         if (data == null) continue
         const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
         // Releases published after the extension cannot be in its bundle.
-        const ok = publishedBy(data.times, await publishedOf(r.extension, fetcher))
+        const ok = await runCache.publishedFilter(i.name, r.extension)
         const found = await searchVersion(i.name, data.candidates.filter(ok), code, fp, printsOf, (v) => data.adv.get(`${i.name}@${v}`) ?? null)
         if ((found.result !== 'found' && found.result !== 'mixed') || found.closest === undefined) continue
         // The candidates are a few releases around the advisories' ranges; the bundle's release can lie between them
         // (Auto Rename Tag 0.1.10, 2022: closest candidate semver 7.5.1, a 2023 release; its lockfile had 7.3.5). So the
         // closest candidate is refined among the releases of its major line, as the version check does.
         const best = found.closest
-        const major = (v: string): string => { const [a = '', b = ''] = v.split('.'); return a === '0' ? `0.${b}` : a }
+        // Mixed: only when every close release is in best's major line (the refinement looks at that line only).
+        if (found.result === 'mixed' && (found.close ?? []).some((v) => major(v) !== major(best))) continue
         const line = data.all.filter((v) => major(v) === major(best) && ok(v))
         const refined = await checkVersion(i.name, best, line, code, fp, printsOf)
         // Mixed candidates are only resolved by a clear refinement.
@@ -334,7 +350,8 @@ async function searchVersions (items: Item[], results: ExtensionResult[], detect
         const advisories = version === best && found.advisories !== undefined ? found.advisories : data.adv.get(`${i.name}@${version}`) ?? null
         // A clean or unknown result leaves the package without a version (the search is evidence, not proof).
         if (advisories === null || advisories.length === 0) continue
-        const search: VersionSearch = { result: 'found', compared: found.compared + refined.compared, closest: version, close: version === best ? found.close : [version] }
+        const compared = new Set([...data.candidates.filter(ok), ...(refined.versions ?? [])]).size
+        const search: VersionSearch = { result: 'found', compared, closest: version, close: version === best ? found.close : [version] }
         i.version = version
         i.how.push('fingerprints')
         r.findings.push({ package: i.name, version, how: 'inlined', path: i.files[0] ?? '', advisories, recognizedBy: [...i.how], versionSearch: search })

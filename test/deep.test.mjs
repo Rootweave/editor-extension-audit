@@ -24,8 +24,8 @@ test('nearby releases: same major line, stable only', async () => {
 
 test('checkVersion: confirmed, closer, unknown', async () => {
   const rel = ['1.0.0', '1.0.1', '1.1.0']
-  assert.deepEqual(await checkVersion('pkg', '1.0.1', rel, ['1,2,3,4'], fp, printsOf), { result: 'confirmed', compared: 3 })
-  assert.deepEqual(await checkVersion('pkg', '1.0.0', rel, ['1,2,3,4,5,6'], fp, printsOf), { result: 'closer', closest: '1.1.0', compared: 3 })
+  assert.deepEqual({ ...(await checkVersion('pkg', '1.0.1', rel, ['1,2,3,4'], fp, printsOf)), versions: undefined }, { result: 'confirmed', compared: 3, versions: undefined })
+  assert.deepEqual({ ...(await checkVersion('pkg', '1.0.0', rel, ['1,2,3,4,5,6'], fp, printsOf)), versions: undefined }, { result: 'closer', closest: '1.1.0', compared: 3, versions: undefined })
   assert.equal((await checkVersion('pkg', '1.0.0', rel, ['1,7,8'], fp, printsOf)).result, 'unknown')
   assert.equal((await checkVersion('pkg', '1.0.0', rel, [], fp, printsOf)).result, 'unknown')
 })

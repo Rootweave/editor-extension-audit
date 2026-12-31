@@ -76,7 +76,7 @@ export async function nearbyReleases (name: string, version: string, fetcher: Fe
  * line (`line`, sorted): first WINDOW on each side; while the best match is at the edge of the releases compared, up
  * to EXTEND more windows that way (the bundle's version can lie further off).
  */
-export async function checkVersion (name: string, version: string, line: string[], code: string[], fp: Fingerprinting, printsOf: (name: string, version: string) => Promise<{ prints: Set<number> } | null>): Promise<{ result: VersionCheck['result'], closest?: string, compared: number }> {
+export async function checkVersion (name: string, version: string, line: string[], code: string[], fp: Fingerprinting, printsOf: (name: string, version: string) => Promise<{ prints: Set<number> } | null>): Promise<{ result: VersionCheck['result'], closest?: string, compared: number, versions?: string[] }> {
   const at = line.indexOf(version)
   if (code.length === 0 || at < 0) return { result: 'unknown', compared: 0 }
   const bundle = new Set<number>()
@@ -106,8 +106,9 @@ export async function checkVersion (name: string, version: string, line: string[
     if (b === lo && lo > 0) { const from = Math.max(0, lo - WINDOW); await pool(line.slice(from, lo), PARALLEL, score); lo = from } else if (b === hi && hi < line.length - 1) { const to = Math.min(line.length - 1, hi + WINDOW); await pool(line.slice(hi + 1, to + 1), PARALLEL, score); hi = to } else break
   }
   const scored = line.slice(lo, hi + 1).map((v) => scores.get(v)).filter((x): x is { version: string, matched: number, share: number } => x != null)
+  const versions = scored.map((x) => x.version)
   const mine = scored.find((s) => s.version === version)
-  if (mine === undefined) return { result: 'unknown', compared: scored.length }
+  if (mine === undefined) return { result: 'unknown', compared: scored.length, versions }
   const best = [...scored].sort((a, b) => b.matched - a.matched || b.share - a.share)[0] as { version: string, matched: number, share: number }
   // Clearly better: more of the bundle's code matched, or as much with a clearly larger share of the release's own code
   // (an older release whose code the lockfile's version extends matches as many fingerprints, but all of them).
@@ -119,10 +120,10 @@ export async function checkVersion (name: string, version: string, line: string[
   if (best.version === version || !better) {
     // Confirmed only if no other release matches as well (identical code in several releases cannot confirm one).
     const tie = scored.some((x) => x.version !== version && x.matched >= mine.matched && x.share >= mine.share)
-    return { result: mine.share >= CONFIRM && !tie ? 'confirmed' : 'unknown', compared: scored.length }
+    return { result: mine.share >= CONFIRM && !tie ? 'confirmed' : 'unknown', compared: scored.length, versions }
   }
-  if (best.share < CONFIRM) return { result: 'unknown', compared: scored.length }
-  return { result: 'closer', closest: best.version, compared: scored.length }
+  if (best.share < CONFIRM) return { result: 'unknown', compared: scored.length, versions }
+  return { result: 'closer', closest: best.version, compared: scored.length, versions }
 }
 
 /** The result of looking for an unversioned inlined package's release by fingerprints (--deep). */
