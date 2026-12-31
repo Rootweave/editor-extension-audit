@@ -20,7 +20,7 @@ for (const r of rows) {
     const res = await eea.auditVsix([{ path: file, bytes: new Uint8Array(readFileSync(file)) }], { detection: ida, remedy: false })
     const e = res.extensions[0]
     const inl = e?.inlined ?? []
-    appendFileSync(out, JSON.stringify({ id: r.id, version: r.version, inlined: inl.length, exact: inl.filter((i) => i.version).length, fromLock: inl.filter((i) => i.how.includes('upstream-lockfile') && i.version).length, candidates: inl.filter((i) => i.candidates).length, unknown: inl.filter((i) => !i.version && !i.candidates).length, findings: e?.findings.length ?? 0, possible: e?.possible?.length ?? 0, notes: res.notes, warnings: res.warnings.slice(0, 3) }) + '\n')
+    appendFileSync(out, JSON.stringify({ id: r.id, version: r.version, inlined: inl.length, exact: inl.filter((i) => i.version).length, fromLock: inl.filter((i) => i.how.includes('upstream-lockfile') && i.version).length, candidates: inl.filter((i) => i.candidates).length, unknown: inl.filter((i) => !i.version && !i.candidates).length, findings: e?.findings.length ?? 0, checks: (e?.findings ?? []).filter((f) => f.versionCheck).map((f) => ({ package: f.package, version: f.version, ...f.versionCheck })), possible: e?.possible?.length ?? 0, notes: res.notes, warnings: res.warnings.slice(0, 3) }) + '\n')
   } catch (err) { appendFileSync(out, JSON.stringify({ id: r.id, error: String(err) }) + '\n') }
 }
 console.log('done')

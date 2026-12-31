@@ -101,6 +101,10 @@ repository root on GitHub; with tags found by name, the extension's folder in
 its repository, and gitlab.com, 1,433 (`lockfile-2026-12-31-*.jsonl`), 168
 with several candidate versions, and 646 without a version (no tag for the
 release, or no lockfile in the repository); findings went from 53 to 58.
+Of the 21 findings whose version came from a lockfile, the version check
+confirmed 10, found another release closer for 2 (one affected too, one not:
+GitLab's cross-spawn above), and could not tell for 9 (mostly packages of
+which a bundle holds only a part).
 
 Why, who needs it, and what exists today: [docs/why.md](docs/why.md).
 
