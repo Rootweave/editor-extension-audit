@@ -225,3 +225,22 @@ test('ownFiles: code and package.json files outside node_modules and .git, no sy
   try { symlinkSync(join(root, 'dist', 'a.js'), join(root, 'dist', 'link.js')) } catch {}
   assert.deepEqual([...ownFiles(root).keys()].sort(), ['dist/a.js', 'dist/a.js.map', 'dist/b.mjs', 'package.json'])
 })
+
+test('candidate versions narrowed by module comparison (detection.chooseVersion) when the bundle delimits modules', async () => {
+  const code = '// node_modules/semver/index.js\nvar x = 1;\n'
+  const asked = []
+  const detection = {
+    reachableFiles: () => new Set(['dist/x.js']),
+    detectInlined: () => [
+      { name: 'semver', version: null, evidence: [{ kind: 'bundler-comment', file: 'dist/x.js' }], modules: [{ file: 'dist/x.js', path: 'index.js', start: 0, end: code.length }] },
+      { name: 'ws', version: null, evidence: [{ kind: 'sourcemap', file: 'dist/x.js.map' }] }
+    ],
+    lockAtRefs: async () => ({ ref: 'v1.0.0', file: 'package-lock.json', versions: new Map([['semver', new Set(['5.7.1', '7.5.1', '6.3.1'])], ['ws', new Set(['7.5.10', '8.17.1'])]]) }),
+    chooseVersion: async (name, candidates, modules) => { asked.push([name, candidates, modules.map((m) => m.code)]); return name === 'semver' ? { version: '7.5.1', remaining: ['7.5.1'] } : { version: null, remaining: candidates } },
+    cachedBytes: () => async () => null
+  }
+  const ext = { id: 'p.e', publisher: 'p', name: 'e', version: '1.0.0', path: '/x', editor: 'vsix' }
+  const found = await inlinedPackages(ext, {}, detection, async () => ({ status: 404, text: async () => '' }), [], [], new Map([['dist/x.js', code]]))
+  assert.deepEqual(asked, [['semver', ['5.7.1', '6.3.1', '7.5.1'], [code]]])
+  assert.deepEqual(found.map((i) => [i.name, i.version, i.candidates ?? null, i.how]), [['semver', '7.5.1', null, ['bundler-comment', 'upstream-lockfile', 'module-comparison']], ['ws', null, ['7.5.10', '8.17.1'], ['sourcemap', 'upstream-lockfile']]])
+})

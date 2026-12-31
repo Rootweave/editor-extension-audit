@@ -213,7 +213,8 @@ async function checkVersions (items: Item[], results: ExtensionResult[], detecti
     const r = results[k] as ExtensionResult
     const item = items[k] as Item
     for (const i of item.inlined ?? []) {
-      if (i.version === null || !i.how.includes('upstream-lockfile')) continue
+      // Versions from the lockfile alone (one chosen by module comparison is already checked against the code).
+      if (i.version === null || !i.how.includes('upstream-lockfile') || i.how.includes('module-comparison')) continue
       const version = i.version
       const finding = r.findings.find((f) => f.how === 'inlined' && f.package === i.name && f.version === version)
       try {

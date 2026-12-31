@@ -25,7 +25,9 @@ export interface Detection extends Partial<Fingerprinting> {
   /** Not used (the extension's files are read here, with the same limits as .vsix files). */
   packageFiles?: (root: string) => Map<string, string>
   reachableFiles: (manifest: object, files: Map<string, string>) => Set<string>
-  detectInlined: (manifest: object, files: Map<string, string>, reachable?: Set<string>) => Array<{ name: string, version: string | null, evidence: Array<{ kind: string, file: string }> }>
+  detectInlined: (manifest: object, files: Map<string, string>, reachable?: Set<string>) => Array<{ name: string, version: string | null, evidence: Array<{ kind: string, file: string }>, modules?: Array<{ file: string, path: string, start: number, end: number }> }>
+  /** Chooses among candidate versions by comparing the bundle's modules with each version's files (optional). */
+  chooseVersion?: (name: string, candidates: string[], modules: Array<{ path: string, code: string }>, fetcher: Fetcher, bytes: (url: string) => Promise<Uint8Array | null>, notes: string[]) => Promise<{ version: string | null, remaining: string[] }>
   /** Where a repository field points (GitHub or gitlab.com): its name and raw file URLs. Optional: without it only
    * v<version> and <version> are tried, at the root. */
   repositoryLocation?: (repository: unknown) => { repository: string, raw: (ref: string, file: string) => string } | null
@@ -46,6 +48,8 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
   const files = given ?? ownFiles(ext.path, notes)
   const found = detection.detectInlined({ ...manifest, name: `${ext.publisher}.${ext.name}` }, files, detection.reachableFiles(manifest, files))
   const out: InlinedFound[] = found.map((i) => ({ name: i.name, version: i.version, how: [...new Set(i.evidence.map((e) => e.kind))], files: [...new Set(i.evidence.map((e) => e.file))].sort() }))
+  // The modules the bundler comments delimit, per package (for choosing among candidate versions).
+  const modulesOf = new Map(out.map((o, k) => [o, found[k]?.modules ?? []]))
   if (out.some((i) => i.version === null)) {
     const location = detection.repositoryLocation?.(manifest.repository) ?? null
     // https://github.com/owner/name or https://gitlab.com/group/name
@@ -67,7 +71,16 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
     const lock = await detection.lockAtRefs(label, repositoryField, refs, fetcher, notes, errors)
     for (const i of out.filter((x) => x.version === null)) {
       const vs = [...(lock?.versions.get(i.name) ?? [])].sort(compareVersions)
-      if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) { i.candidates = vs; i.how.push('upstream-lockfile') }
+      if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) {
+        i.how.push('upstream-lockfile')
+        // Several: the bundle's modules (bundler comments) compared with each candidate's files, as
+        // inlined-dependency-audit does.
+        const mods = (modulesOf.get(i) ?? []).map((m) => ({ path: m.path, code: (files.get(m.file) ?? '').slice(m.start, m.end) }))
+        const choice = mods.length > 0 && detection.chooseVersion !== undefined && detection.cachedBytes !== undefined
+          ? await detection.chooseVersion(i.name, vs, mods, fetcher, detection.cachedBytes(null), notes).catch(() => null)
+          : null
+        if (choice !== null && choice.version !== null) { i.version = choice.version; i.how.push('module-comparison') } else i.candidates = choice !== null && choice.remaining.length > 0 ? choice.remaining : vs
+      }
     }
   }
   return out
