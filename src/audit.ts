@@ -78,7 +78,7 @@ interface Item {
   read: (rel: string) => string | undefined
 }
 
-const MAX_FILE = 32 * 1024 * 1024
+const MAX_FILE = 64 * 1024 * 1024
 const fileReader = (root: string) => (rel: string): string | undefined => {
   if (rel === '' || rel.split('/').some((x) => x === '' || x === '.' || x === '..')) return undefined
   try {

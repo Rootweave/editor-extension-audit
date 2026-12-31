@@ -150,9 +150,9 @@ export async function extensionFolder (raw: (ref: string, file: string) => strin
 }
 
 // The files inlined-package detection reads, as for .vsix files: code and package.json files outside node_modules and
-// .git, no symbolic links, each at most 32 MB, all at most 256 MB.
+// .git, no symbolic links, each at most 64 MB (main bundles reach 50 MB), all at most 256 MB.
 const CODE = /\.(c|m)?js(\.map)?$|(^|\/)package\.json$/
-const MAX_FILE = 32 * 1024 * 1024
+const MAX_FILE = 64 * 1024 * 1024
 const MAX_TOTAL = 256 * 1024 * 1024
 
 /** An installed extension's own code files (relative path -> text). */
@@ -173,7 +173,7 @@ export function ownFiles (root: string, warnings: string[] = []): Map<string, st
       if (st.isSymbolicLink()) continue
       if (st.isDirectory()) { walk(p, r, depth + 1); continue }
       if (!st.isFile() || !CODE.test(r)) continue
-      if (st.size > MAX_FILE) { warnings.push(`${p}: larger than 32 MB, not read`); continue }
+      if (st.size > MAX_FILE) { warnings.push(`${p}: larger than 64 MB, not read`); continue }
       if (total + st.size > MAX_TOTAL) { warnings.push(`${root}: more than 256 MB of code, the rest not read`); full = true; return }
       try { out.set(r, readFileSync(p, 'utf8')); total += st.size } catch {}
     }

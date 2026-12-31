@@ -98,7 +98,7 @@ Live Server 5.7.10.
   output counts them.
 - The version check cannot tell for packages of which a bundle holds only a
   small part.
-- Files larger than 32 MB (some sourcemaps) are not read; at most 256 MB of
+- Files larger than 64 MB (some sourcemaps) are not read; at most 256 MB of
   code per extension.
 - Advisories are OSV's for npm; vulnerabilities in the extensions' own code
   are not in scope.

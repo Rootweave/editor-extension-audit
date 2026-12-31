@@ -20,7 +20,7 @@ const CODE = /\.(c|m)?js(\.map)?$|(^|\/)package\.json$/
 
 /**
  * Reads a .vsix: the manifest and the shipped package roots (and with `withFiles` the extension's own code files);
- * other entries are not decompressed. Each entry at most 32 MB (as inlined-dependency-audit reads files), all at most 256 MB.
+ * other entries are not decompressed. Each entry at most 64 MB (extensions' main bundles reach 50 MB), all at most 256 MB.
  */
 export function readVsix (bytes: Uint8Array, warnings: string[] = [], withFiles = false): VsixContents {
   let manifest: Record<string, unknown> = {}
@@ -29,7 +29,7 @@ export function readVsix (bytes: Uint8Array, warnings: string[] = [], withFiles 
   const skipped: string[] = []
   const own = (rel: string): boolean => withFiles && CODE.test(rel) && !/(^|\/)node_modules\//.test(rel)
   const want = (name: string): boolean => name === 'extension/package.json' || (name.startsWith('extension/') && (packageRootOf(name.slice('extension/'.length)) !== null || own(name.slice('extension/'.length))))
-  for (const { name, data } of readZip(bytes, { want, maxEntry: 32 * 1024 * 1024, maxTotal: 256 * 1024 * 1024, skipped })) {
+  for (const { name, data } of readZip(bytes, { want, maxEntry: 64 * 1024 * 1024, maxTotal: 256 * 1024 * 1024, skipped })) {
     const rel = name.slice('extension/'.length)
     const text = Buffer.from(data).toString('utf8')
     if (rel === 'package.json') {
