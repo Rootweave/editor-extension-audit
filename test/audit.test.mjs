@@ -19,11 +19,11 @@ test('shipped packages: nested and scoped node_modules', () => {
 
 test('audit: OSV findings per extension; a failed OSV answer is incomplete', async () => {
   const ok = async (url, init) => ({ status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.package.name === 'send' ? { vulns: [{ id: 'GHSA-send' }] } : {})) }) })
-  const r = await auditExtensions(installedExtensions(home), { fetch: ok, remedy: false })
+  const r = await auditExtensions(installedExtensions(home), { fetch: ok, remedy: false, detection: null })
   assert.equal(r.incomplete, false)
   assert.deepEqual(r.extensions[0].findings.map((f) => `${f.package}@${f.version}:${f.advisories}`), ['send@0.17.2:GHSA-send'])
   const bad = async () => ({ status: 503, text: async () => '' })
-  assert.equal((await auditExtensions(installedExtensions(home), { fetch: bad, remedy: false })).incomplete, true)
+  assert.equal((await auditExtensions(installedExtensions(home), { fetch: bad, remedy: false, detection: null })).incomplete, true)
 })
 
 test('remedy: the newest stable Open VSX version for the platform; fixed / no longer shipped / still affected', async () => {
@@ -41,7 +41,7 @@ test('remedy: the newest stable Open VSX version for the platform; fixed / no lo
     if (url === `${base}/5.8.0`) return { status: 200, text: async () => JSON.stringify({ version: '5.8.0', verified: true, files: { download: `${base}/5.8.0/file/x.vsix` } }) }
     return { status: 404, text: async () => '' }
   }
-  const r = await auditExtensions(installedExtensions(home), { fetch, bytes: async () => vsix })
+  const r = await auditExtensions(installedExtensions(home), { fetch, bytes: async () => vsix, detection: null })
   assert.deepEqual(r.extensions[0].remedy, { newer: '5.8.0', registry: 'open-vsx', verified: true, stillAffected: ['@scope/x@1.0.0'], otherAdvisories: ['send@0.17.2'], notShipped: ['ms@2.1.1'], fixed: [], undetermined: [] })
 })
 
@@ -49,7 +49,7 @@ test('CycloneDX: one component per extension, shipped packages nested, vulnerabi
   const { toCycloneDX, shippedPackages } = await import('../dist/index.js')
   const ok = async (url, init) => ({ status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => (q.package.name === 'send' ? { vulns: [{ id: 'GHSA-send' }] } : {})) }) })
   const exts = installedExtensions(home)
-  const r = await auditExtensions(exts, { fetch: ok, remedy: false })
+  const r = await auditExtensions(exts, { fetch: ok, remedy: false, detection: null })
   const bom = toCycloneDX(r, new Map(exts.map((e) => [e.path, shippedPackages(e.path)])), '0')
   assert.equal(bom.components.length, 1)
   assert.equal(bom.components[0].components.length, 3)
