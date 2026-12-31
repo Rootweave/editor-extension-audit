@@ -31,7 +31,7 @@ test('checkVersion: confirmed, closer, unknown', async () => {
 })
 
 // An audit of one .vsix whose bundle holds `code`; the lockfile pins pkg@lockVersion; `vulns` per version.
-const audit = async (code, lockVersion, vulns) => {
+const audit = async (code, lockVersion, vulns, failOn) => {
   const vsix = appendToZip(EMPTY_ZIP, [
     { name: 'extension/package.json', data: Buffer.from(JSON.stringify({ publisher: 'p', name: 'e', version: '1.0.0', repository: 'https://github.com/p/e' })) },
     { name: 'extension/dist/x.js', data: Buffer.from(code) }
@@ -45,10 +45,12 @@ const audit = async (code, lockVersion, vulns) => {
   }
   const fetch = async (url, init) => {
     if (url === 'https://registry.npmjs.org/pkg') return registry
-    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (vulns[q.version] ?? []).map((id) => ({ id })) })) }) }
+    if (url.endsWith('querybatch') && failOn !== undefined && JSON.parse(init.body).queries.some((q) => q.version === failOn)) return { status: 429, text: async () => '' }
+    if (url.endsWith('querybatch')) return { status: 200, text: async () => JSON.stringify({ results: JSON.parse(init.body).queries.map((q) => ({ vulns: (q.version === undefined ? Object.values(vulns).flat() : vulns[q.version] ?? []).map((id) => ({ id })) })) }) }
     return { status: 404, text: async () => '' }
   }
-  return (await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false })).extensions[0]
+  const result = await auditVsix([{ path: 'x.vsix', bytes: vsix }], { fetch, detection, remedy: false })
+  return Object.assign(result.extensions[0], { incomplete: result.incomplete })
 }
 
 test('version check in the audit: refuted only when the closer release has no advisories; findings added for clean lockfile versions', async () => {
@@ -113,4 +115,13 @@ test('version check: the inlined list and CycloneDX follow the release the code 
   const bom = toCycloneDX({ extensions: [e], warnings: [], notes: [], incomplete: false, inlinedDetection: true }, new Map(), '0.0.0')
   assert.deepEqual(bom.vulnerabilities.map((v) => [v.id, v.affects.length]), [['GHSA-b', 1]])
   assert.equal(bom.components[0].components[0].version, '1.1.0')
+})
+
+test('version check: a failed OSV lookup makes the result incomplete and keeps the lockfile version', async () => {
+  // Lockfile 1.0.0 (affected), code 1.1.0; the batch with 1.1.0 fails.
+  const e = await audit('1,2,3,4,5,6', '1.0.0', { '1.0.0': ['GHSA-a'] }, '1.1.0')
+  assert.equal(e.incomplete, true)
+  assert.equal(e.inlined[0].version, '1.0.0')
+  assert.equal(e.findings[0].version, '1.0.0')
+  assert.equal(e.findings[0].versionCheck.closestAdvisories, null)
 })

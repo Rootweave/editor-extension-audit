@@ -57,7 +57,7 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
     const location = detection.repositoryLocation?.(manifest.repository) ?? null
     // https://github.com/owner/name or https://gitlab.com/group/name
     const web = location === null ? null : location.repository.startsWith('gitlab.com/') ? `https://${location.repository}` : `https://github.com/${location.repository}`
-    const tags = web !== null ? await versionTags(web, ext.version, fetcher, ext.name) : null
+    const tags = web !== null ? await versionTags(web, ext.version, fetcher, ext.name, errors) : null
     const refs: Array<[string, 'tag']> = (tags !== null && tags.length > 0 ? tags : [`v${ext.version}`, ext.version]).map((t) => [t, 'tag'])
     const label = `${ext.id}@${ext.version}`
     // Where the extension lives in its repository: the root if its package.json there is the extension's, else a folder
@@ -71,7 +71,9 @@ export async function inlinedPackages (ext: Extension, manifest: { repository?: 
         if (dir !== null) repositoryField = { type: 'git', url: web, directory: dir }
       }
     }
-    const lock = await detection.lockAtRefs(label, repositoryField, refs, fetcher, notes, errors)
+    // A failed request is an error (the result is incomplete); versions stated in the files are kept.
+    let lock: Awaited<ReturnType<Detection['lockAtRefs']>> = null
+    try { lock = await detection.lockAtRefs(label, repositoryField, refs, fetcher, notes, errors) } catch (e) { errors.push(`${label}: repository lockfile not read (${e instanceof Error ? e.message : String(e)})`) }
     for (const i of out.filter((x) => x.version === null)) {
       const vs = [...(lock?.versions.get(i.name) ?? [])].sort(compareVersions)
       if (vs.length === 1) { i.version = vs[0] as string; i.how.push('upstream-lockfile') } else if (vs.length > 1) {
@@ -99,14 +101,15 @@ const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * rate limit): v<version> and <version> first, then tags with the version as a separate part (v1.142.0-vsix,
  * vscode-v1.2.3, name@1.2.3), those containing `name` first, then shortest first, at most 4. Null if the tags cannot be read.
  */
-export async function versionTags (web: string, version: string, fetcher: Fetcher, name = ''): Promise<string[] | null> {
+export async function versionTags (web: string, version: string, fetcher: Fetcher, name = '', errors?: string[]): Promise<string[] | null> {
   if (!/^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+|gitlab\.com(?:\/[\w.-]+){2,6})$/.test(web) || web.split('/').slice(3).some((x) => x === '.' || x === '..') || !/^[\w.+-]{1,100}$/.test(version)) return null
   let text: string
   try {
     const res = await fetcher(`${web}.git/info/refs?service=git-upload-pack`)
-    if (res.status !== 200) return null
+    // 404/401: no such public repository (the plain tags are tried); other failures make the result incomplete.
+    if (res.status !== 200) { if (res.status !== 404 && res.status !== 401) errors?.push(`${web}: tags not read (HTTP ${res.status})`); return null }
     text = await res.text()
-  } catch { return null }
+  } catch (e) { errors?.push(`${web}: tags not read (${e instanceof Error ? e.message : String(e)})`); return null }
   if (text.length > MAX_REFS) return null
   const tags = new Set<string>()
   for (const m of text.matchAll(/[0-9a-f]{40} refs\/tags\/([^\s\0^]{1,200})/g)) tags.add(m[1] as string)

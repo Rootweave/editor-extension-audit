@@ -107,7 +107,7 @@ export async function auditExtensions (extensions: Extension[], options: AuditOp
     const shipped = shippedPackages(e.path, warnings)
     let inlined: InlinedFound[] | null = null
     if (detection !== null) {
-      try { inlined = await inlinedPackages(e, manifestOf(e.path), detection, fetcher, notes, errors) } catch (err) { warnings.push(`${e.id}: inlined packages not read (${message(err)})`) }
+      try { inlined = await inlinedPackages(e, manifestOf(e.path), detection, fetcher, notes, errors) } catch (err) { errors.push(`${e.id}: inlined packages not read (${message(err)})`) }
     }
     items.push({ extension: e, shipped, inlined, read: fileReader(e.path) })
   }
@@ -131,7 +131,7 @@ export async function auditVsix (files: Array<{ path: string, bytes: Uint8Array 
     const extension: Extension = { id: `${v.publisher}.${v.name}`.toLowerCase(), publisher: v.publisher, name: v.name, version: v.version, path: f.path, editor: 'vsix' }
     let inlined: InlinedFound[] | null = null
     if (detection !== null) {
-      try { inlined = await inlinedPackages(extension, v.manifest, detection, fetcher, notes, errors, v.files) } catch (err) { warnings.push(`${f.path}: inlined packages not read (${message(err)})`) }
+      try { inlined = await inlinedPackages(extension, v.manifest, detection, fetcher, notes, errors, v.files) } catch (err) { errors.push(`${f.path}: inlined packages not read (${message(err)})`) }
     }
     const files = v.files
     items.push({ extension, shipped: v.shipped, inlined, read: (rel) => files.get(rel) })
@@ -168,7 +168,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
     }
     return { extension, shipped: shipped.length, ...(inlined !== null ? { inlined } : {}), findings, ...(possible.length > 0 ? { possible } : {}) }
   })
-  if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes)
+  if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes, errors)
   // Remedies: the newest version on Open VSX, and what happens there to each finding (inlined ones through the same
   // detection on the newer .vsix).
   if (options.remedy !== false) {
@@ -205,50 +205,69 @@ const fingerprinting = (d: Detection): Fingerprinting | null =>
  * and those without when a nearby release has advisories (the bundle may hold that one: then a finding is added for
  * it, its version the closer release's).
  */
-async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[]): Promise<void> {
+async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[], errors: string[]): Promise<void> {
   const fp = fingerprinting(detection)
   if (fp === null) { notes.push('version check: the installed inlined-dependency-audit has no fingerprints'); return }
   const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
+  const fromLockfile = (i: InlinedFound): boolean => i.version !== null && i.how.includes('upstream-lockfile') && !i.how.includes('module-comparison')
+  // First, which of those packages have any advisory at all (one batched query): the others cannot change a result.
+  const affectedNames = await namesWithAdvisories([...new Set(items.flatMap((x) => (x.inlined ?? []).filter(fromLockfile).map((i) => i.name)))], fetcher, errors)
   for (let k = 0; k < results.length; k++) {
     const r = results[k] as ExtensionResult
     const item = items[k] as Item
     for (const i of item.inlined ?? []) {
       // Versions from the lockfile alone (one chosen by module comparison is already checked against the code).
-      if (i.version === null || !i.how.includes('upstream-lockfile') || i.how.includes('module-comparison')) continue
-      const version = i.version
+      if (!fromLockfile(i) || affectedNames?.has(i.name) === false) continue
+      const version = i.version as string
       const finding = r.findings.find((f) => f.how === 'inlined' && f.package === i.name && f.version === version)
       try {
         const line = await releaseLine(i.name, version, fetcher)
         const releases = line === null ? null : nearby(line, version)
         if (line === null || releases === null) { if (finding !== undefined) finding.versionCheck = { result: 'unknown', lockfileVersion: version, compared: 0 }; continue }
-        const errors: string[] = []
         const adv = await osvAdvisories(releases.map((v) => ({ name: i.name, version: v })), fetcher, errors)
-        // A clean version whose neighbours are clean too: nothing the check could change.
+        // A clean version whose neighbours are clean too: nothing the check could change. (Not known: errors says so.)
         if (finding === undefined && !releases.some((v) => (adv.get(`${i.name}@${v}`) ?? []).length > 0)) continue
         // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
         const code = [...new Set(i.files.map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
         const c = await checkVersion(i.name, version, line, code, fp, printsOf)
         // The closer release can lie beyond the first window (its advisories not asked yet).
-        if (c.closest !== undefined && !adv.has(`${i.name}@${c.closest}`)) for (const [k, v] of await osvAdvisories([{ name: i.name, version: c.closest }], fetcher, errors)) adv.set(k, v)
+        if (c.closest !== undefined && !adv.has(`${i.name}@${c.closest}`)) for (const [key, v] of await osvAdvisories([{ name: i.name, version: c.closest }], fetcher, errors)) adv.set(key, v)
         const check: VersionCheck = { result: c.result, lockfileVersion: version, compared: c.compared, ...(c.closest !== undefined ? { closest: c.closest, closestAdvisories: adv.get(`${i.name}@${c.closest}`) ?? null } : {}) }
-        // The code matches another release better: the package is that release in every output (inlined list,
-        // CycloneDX); the lockfile's version stays in the check.
-        if (check.result === 'closer' && check.closest !== undefined) { i.version = check.closest; i.how.push('fingerprints'); i.lockfileVersion = version }
+        // The code matches another release whose advisories are known: the package is that release in every output
+        // (inlined list, findings, CycloneDX); the lockfile's version stays in the check. Unknown advisories (a failed
+        // lookup, in errors): the lockfile's version stays.
+        const decided = check.result === 'closer' && check.closest !== undefined && Array.isArray(check.closestAdvisories)
+        if (decided) { i.version = check.closest as string; i.how.push('fingerprints'); i.lockfileVersion = version }
+        const affectedCloser = decided && (check.closestAdvisories as string[]).length > 0
         if (finding !== undefined) {
           finding.versionCheck = check
-          // The code matches another release with advisories: the finding is about that release (the lockfile's
-          // version stays in versionCheck.lockfileVersion).
-          if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
-            finding.version = check.closest
+          if (affectedCloser) {
+            finding.version = check.closest as string
             finding.advisories = check.closestAdvisories as string[]
             finding.recognizedBy = [...new Set([...(finding.recognizedBy ?? []), 'fingerprints'])]
           }
-        } else if (check.result === 'closer' && check.closest !== undefined && (check.closestAdvisories ?? []).length > 0) {
-          r.findings.push({ package: i.name, version: check.closest, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...new Set([...i.how, 'fingerprints'])], versionCheck: check })
+        } else if (affectedCloser) {
+          r.findings.push({ package: i.name, version: check.closest as string, how: 'inlined', path: i.files[0] ?? '', advisories: check.closestAdvisories as string[], recognizedBy: [...new Set([...i.how, 'fingerprints'])], versionCheck: check })
         }
-      } catch (e) { notes.push(`${r.extension.id}: ${i.name}@${version} not checked (${message(e)})`) }
+      } catch (e) { errors.push(`${r.extension.id}: ${i.name}@${version} not checked (${message(e)})`) }
     }
   }
+}
+
+/** Of `names`, those with any OSV advisory in npm (one querybatch per 500 names); null if that could not be read. */
+async function namesWithAdvisories (names: string[], fetcher: Fetcher, errors: string[]): Promise<Set<string> | null> {
+  const out = new Set<string>()
+  for (let k = 0; k < names.length; k += 500) {
+    const chunk = names.slice(k, k + 500)
+    try {
+      const res = await fetcher('https://api.osv.dev/v1/querybatch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ queries: chunk.map((name) => ({ package: { name, ecosystem: 'npm' } })) }) })
+      if (res.status !== 200) { errors.push(`OSV: HTTP ${res.status}`); return null }
+      const results = (JSON.parse(await res.text()) as { results?: Array<{ vulns?: unknown[] }> }).results
+      if (!Array.isArray(results) || results.length !== chunk.length) { errors.push('OSV: short answer'); return null }
+      chunk.forEach((name, j) => { if ((results[j]?.vulns ?? []).length > 0) out.add(name) })
+    } catch (e) { errors.push(`OSV: ${message(e)}`); return null }
+  }
+  return out
 }
 
 /** A finding whose lockfile version the bundle's code contradicts, the closer release having no advisories at all. */
