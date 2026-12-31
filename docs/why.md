@@ -68,3 +68,15 @@ code 7.5.5, affected).
 
 Same extension versions as on 2026-12-30: 46 of 194 readable (24%) contain npm package versions with advisories (14
 ship 65 copies, 33 inline 110), 2 more with all-affected candidate sets; 1 finding refuted by the version check.
+
+## With --deep (2026-12-31, docs/measurements/openvsx-top200-deep-2026-12-31.jsonl)
+
+Inlined packages named without any version, if they have OSV advisories at all, compared by fingerprints with their
+releases around the advisories' ranges: 56 of 194 (29%) contain vulnerable npm package versions; 46 more findings in
+12 extensions, 10 of which had none. Versions found this way are the closest of the releases compared.
+
+## CI use: recommended extensions
+
+`recommended [DIR]` audits the extensions a repository recommends in `.vscode/extensions.json` (newest stable version
+from Open VSX), so a project can check in CI that the setup it recommends to contributors does not ship known-vulnerable
+npm packages. Extensions only on the Microsoft Marketplace are reported as not audited (its terms).
