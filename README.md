@@ -62,7 +62,8 @@ skipped. Extensions installed in WSL or on an SSH host live on that machine
 **Recommended extensions.** `recommended [DIR]` reads the extensions a
 project recommends (`.vscode/extensions.json`, comments allowed) and audits
 the newest stable version of each from Open VSX - for CI, or before adopting
-a project's setup. Extensions only on Microsoft's Marketplace are listed as
+a project's setup. A file that cannot be read as a list of recommendations is
+an error (exit 2), not an empty list. Extensions only on Microsoft's Marketplace are listed as
 not audited (they are not downloaded from there).
 
 **Shipped packages.** Every `node_modules` in an extension (also `server/`
@@ -91,7 +92,8 @@ example) may hold another version. So versions from a lockfile are checked
 against the bundle's code (code fingerprints): the lockfile's version and up
 to 5 releases on each side of it in its major line are downloaded from npm
 and compared, further while the best match is at the edge. A finding then
-says whether the code confirms its version, matches another release better
+says whether the code confirms its version (no other release matches as
+well), matches another release better
 (the finding is then about that release and its advisories, and names the
 lockfile's version), or cannot tell. A finding whose code
 matches a release without any advisories better is still listed, but does

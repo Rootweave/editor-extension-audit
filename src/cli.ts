@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { openVsxLatest, recommendations } from './recommended.js'
 import { timedFetch } from './osv.js'
-import { auditExtensions, auditVsix, readVsix, refuted, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
+import { auditExtensions, auditVsix, readVsix, refuted, type Extension, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
 // Text output: control characters from extension files (names, versions, paths) are shown as "?", so a package.json
 // cannot move the cursor, erase lines or send terminal sequences (tabs kept: the list's columns). JSON output escapes them.
@@ -49,45 +49,54 @@ const FLAGS = new Set(['--json', '--cyclonedx', '--no-remedy', '--no-version-che
 const WITH_VALUE = new Set(['--home', '--extensions-dir'])
 
 async function main (argv: string[]): Promise<number> {
-  if (argv.includes('--help') || argv.includes('-h')) { console.log(HELP); return 0 }
-  if (argv.includes('--version')) {
-    try { console.log(String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version)) } catch { console.log('unknown') }
-    return 0
-  }
-  // Unknown options and stray arguments are usage errors (a typo must not run a different audit).
+  // Options anywhere; "--" ends them (a file or folder named "-x"); the first other argument is the command.
+  const flags = new Set<string>()
+  const values = new Map<string, string>()
+  const positionals: string[] = []
   for (let k = 0; k < argv.length; k++) {
     const a = argv[k] as string
-    if (WITH_VALUE.has(a)) { if (argv[k + 1] === undefined || (argv[k + 1] as string).startsWith('--')) { warn(`editor-extension-audit: ${a} needs a value`); return 2 } k++; continue }
-    if (a.startsWith('-')) { if (!FLAGS.has(a)) { warn(`editor-extension-audit: unknown option ${a} (see --help)`); return 2 } continue }
-    if (k === 0 && (a === 'list' || a === 'vsix' || a === 'recommended')) continue
-    if (argv[0] === 'vsix') continue
-    if (argv[0] === 'recommended' && argv.slice(1, k).every((x, j, xs) => x.startsWith('-') || WITH_VALUE.has(xs[j - 1] ?? ''))) continue
-    warn(`editor-extension-audit: unexpected argument ${a} (see --help)`)
-    return 2
+    if (a === '--') { positionals.push(...argv.slice(k + 1)); break }
+    if (a === '--help' || a === '-h') { console.log(HELP); return 0 }
+    if (a === '--version') {
+      try { console.log(String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version)) } catch { console.log('unknown') }
+      return 0
+    }
+    if (WITH_VALUE.has(a)) { const v = argv[k + 1]; if (v === undefined || v.startsWith('--')) { warn(`editor-extension-audit: ${a} needs a value`); return 2 } values.set(a, v); k++; continue }
+    if (a.startsWith('-')) { if (!FLAGS.has(a)) { warn(`editor-extension-audit: unknown option ${a} (see --help)`); return 2 } flags.add(a); continue }
+    positionals.push(a)
   }
-  const i = argv.indexOf('--home')
-  const home = i >= 0 ? argv[i + 1] : undefined
-  const d = argv.indexOf('--extensions-dir')
+  // Unknown commands and stray arguments are usage errors (a typo must not run a different audit).
+  const command = positionals[0] === 'list' || positionals[0] === 'vsix' || positionals[0] === 'recommended' ? positionals[0] : 'audit'
+  const args = command === 'audit' ? positionals : positionals.slice(1)
+  if ((command === 'audit' || command === 'list') && args.length > 0) { warn(`editor-extension-audit: unexpected argument ${args[0] as string} (see --help)`); return 2 }
+  if (command === 'recommended' && args.length > 1) { warn(`editor-extension-audit: unexpected argument ${args[1] as string} (see --help)`); return 2 }
+  if (command === 'vsix' && args.length === 0) { warn('editor-extension-audit: vsix needs one or more .vsix files (see --help)'); return 2 }
+  const home = values.get('--home')
+  const extensionsDir = values.get('--extensions-dir')
   const warnings: string[] = []
-  // --extensions-dir: one folder (an editor's --extensions-dir); else every editor under home, and (without --home) the
-  // folder VSCODE_EXTENSIONS or VSCODE_PORTABLE names, as VS Code reads them.
-  if (d >= 0 && (argv[d + 1] === undefined || !existsSync(argv[d + 1] as string))) { warn(`editor-extension-audit: no folder ${argv[d + 1] ?? ''}`); return 2 }
-  if (home !== undefined && !existsSync(home)) { warn(`editor-extension-audit: no folder ${home}`); return 2 }
-  const found = d >= 0 ? extensionsIn(argv[d + 1] as string, 'custom', warnings) : installedExtensions(home, warnings, home === undefined ? process.env : {})
-  if (argv[0] === 'list') {
+  let found: Extension[] = []
+  if (command === 'audit' || command === 'list') {
+    // --extensions-dir: one folder (an editor's --extensions-dir); else every editor under home, and (without --home)
+    // the folder VSCODE_EXTENSIONS or VSCODE_PORTABLE names, as VS Code reads them.
+    if (extensionsDir !== undefined && !existsSync(extensionsDir)) { warn(`editor-extension-audit: no folder ${extensionsDir}`); return 2 }
+    if (home !== undefined && !existsSync(home)) { warn(`editor-extension-audit: no folder ${home}`); return 2 }
+    found = extensionsDir !== undefined ? extensionsIn(extensionsDir, 'custom', warnings) : installedExtensions(home, warnings, home === undefined ? process.env : {})
+  }
+  if (command === 'list') {
     for (const w of warnings) warn(`warning: ${w}`)
-    if (argv.includes('--json')) console.log(JSON.stringify(found, null, 1))
+    if (flags.has('--json')) console.log(JSON.stringify(found, null, 1))
     else for (const e of found) say(`${e.editor}\t${e.id}@${e.version}\t${e.path}`)
     return 0
   }
-  const options = { remedy: !argv.includes('--no-remedy'), versionCheck: !argv.includes('--no-version-check'), deep: argv.includes('--deep') }
+  const options = { remedy: !flags.has('--no-remedy'), versionCheck: !flags.has('--no-version-check'), deep: flags.has('--deep') }
   let result
   let unreadable = false
   const shippedByPath = new Map<string, ShippedPackage[]>()
-  if (argv[0] === 'recommended') {
+  if (command === 'recommended') {
     // The extensions a project recommends (.vscode/extensions.json), newest stable version from Open VSX.
-    const dir = argv.slice(1).find((a, k, rest) => !a.startsWith('-') && !WITH_VALUE.has(rest[k - 1] ?? '')) ?? '.'
-    const ids = recommendations(dir, warnings)
+    const dir = args[0] ?? '.'
+    let ids: string[] | null
+    try { ids = recommendations(dir, warnings) } catch (e) { warn(`editor-extension-audit: ${e instanceof Error ? e.message : String(e)}`); return 2 }
     if (ids === null) { warn(`editor-extension-audit: no .vscode/extensions.json in ${dir}`); return 2 }
     const files: Array<{ path: string, bytes: Uint8Array }> = []
     const notes: string[] = []
@@ -101,28 +110,28 @@ async function main (argv: string[]): Promise<number> {
     for (const e of errors) warn(`warning: ${e}`)
     if (errors.length > 0) unreadable = true
     result = await auditVsix(files, { ...options, remedy: false })
-    if (argv.includes('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
-  } else if (argv[0] === 'vsix') {
+    if (flags.has('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
+  } else if (command === 'vsix') {
     // Extension packages (.vsix files), read without unpacking them.
     const files: Array<{ path: string, bytes: Uint8Array }> = []
-    for (const file of argv.slice(1).filter((a, k, rest) => !a.startsWith('-') && !WITH_VALUE.has(rest[k - 1] ?? ''))) {
+    for (const file of args) {
       try { files.push({ path: file, bytes: new Uint8Array(readFileSync(file)) }) } catch (e) { warn(`${file}: ${e instanceof Error ? e.message : String(e)}`); unreadable = true }
     }
     result = await auditVsix(files, options)
     // For CycloneDX: every shipped package of each file (the audit keeps counts only).
-    if (argv.includes('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
+    if (flags.has('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
   } else {
     result = await auditExtensions(found, options)
-    if (argv.includes('--cyclonedx')) for (const e of found) shippedByPath.set(e.path, shippedPackages(e.path))
+    if (flags.has('--cyclonedx')) for (const e of found) shippedByPath.set(e.path, shippedPackages(e.path))
   }
   for (const w of [...warnings, ...result.warnings]) warn(`warning: ${w}`)
   if (result.notes.length > 0) warn(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (versions or remedies that could not be determined; see "notes" in --json)`)
-  if (!result.inlinedDetection && !argv.includes('--json') && !argv.includes('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: install @rootweave/inlined-dependency-audit next to this package for that')
-  if (argv.includes('--cyclonedx')) {
+  if (!result.inlinedDetection && !flags.has('--json') && !flags.has('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: install @rootweave/inlined-dependency-audit next to this package for that')
+  if (flags.has('--cyclonedx')) {
     let version = '0.0.0'
     try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}
     console.log(JSON.stringify(toCycloneDX(result, shippedByPath, version), null, 1))
-  } else if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
+  } else if (flags.has('--json')) console.log(JSON.stringify(result, null, 1))
   else {
     for (const r of result.extensions) {
       if (r.findings.length === 0 && (r.possible ?? []).length === 0) continue
@@ -150,7 +159,7 @@ async function main (argv: string[]): Promise<number> {
           : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}${m.otherAdvisories.length > 0 ? `, other advisories ${m.otherAdvisories.length} (${m.otherAdvisories.join(', ')})` : ''}${m.undetermined.length > 0 ? `, cannot tell ${m.undetermined.length} (${m.undetermined.join(', ')})` : ''}`)
       }
     }
-    say(`${result.extensions.length} ${argv[0] === 'vsix' ? '.vsix files' : argv[0] === 'recommended' ? 'recommended extensions (from Open VSX)' : 'extensions'}; ${result.extensions.filter(affected).length} ship or inline npm packages with advisories.`)
+    say(`${result.extensions.length} ${command === 'vsix' ? '.vsix files' : command === 'recommended' ? 'recommended extensions (from Open VSX)' : 'extensions'}; ${result.extensions.filter(affected).length} ship or inline npm packages with advisories.`)
     const unknown = result.extensions.map((r) => (r.inlined ?? []).filter((i) => i.version === null && i.candidates === undefined).length)
     const unknownTotal = unknown.reduce((a, b) => a + b, 0)
     if (unknownTotal > 0) say(`${unknownTotal} inlined package${unknownTotal === 1 ? '' : 's'} in ${unknown.filter((n) => n > 0).length} extension${unknown.filter((n) => n > 0).length === 1 ? '' : 's'} could not be checked: no version in the files, and none from the extension repository's lockfile (see "inlined" in --json).`)

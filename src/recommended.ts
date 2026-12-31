@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Fetcher } from './osv.js'
-import { defaultBytes, type BytesFetcher } from './remedy.js'
+import { compareVersions, defaultBytes, type BytesFetcher } from './remedy.js'
 
 /** JSON with comments and trailing commas (VS Code's settings format) -> JSON text. */
 export function stripJsonc (text: string): string {
@@ -22,7 +22,8 @@ export function stripJsonc (text: string): string {
       i = j + 1
       continue
     }
-    if (c === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue }
+    // A line comment ends at any line terminator (LF, CR, U+2028, U+2029).
+    if (c === '/' && text[i + 1] === '/') { while (i < n && !/[\n\r\u2028\u2029]/.test(text[i] as string)) i++; continue }
     if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue }
     out += c
     i++
@@ -41,14 +42,19 @@ export function stripJsonc (text: string): string {
   return res
 }
 
-/** The extension ids a project recommends (lowercased, valid publisher.name only); null if there is no such file. */
+/** The extension ids a project recommends (lowercased, valid publisher.name only); null if there is no such file;
+ * throws if the file cannot be read as JSON with a recommendations list. */
 export function recommendations (dir: string, warnings: string[] = []): string[] | null {
   let text: string
   try { text = readFileSync(join(dir, '.vscode', 'extensions.json'), 'utf8') } catch { return null }
   let doc: unknown
-  try { doc = JSON.parse(stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)) } catch { warnings.push(`${join(dir, '.vscode', 'extensions.json')}: not readable JSON`); return [] }
-  const list = typeof doc === 'object' && doc !== null ? (doc as { recommendations?: unknown }).recommendations : undefined
-  if (!Array.isArray(list)) return []
+  // A file that cannot be read as intended is an error (a CI check must not pass on 0 extensions); a file without
+  // recommendations recommends none.
+  try { doc = JSON.parse(stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)) } catch { throw new Error(`${join(dir, '.vscode', 'extensions.json')}: not readable JSON`) }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new Error(`${join(dir, '.vscode', 'extensions.json')}: not a JSON object`)
+  const list = (doc as { recommendations?: unknown }).recommendations
+  if (list === undefined) return []
+  if (!Array.isArray(list)) throw new Error(`${join(dir, '.vscode', 'extensions.json')}: "recommendations" is not a list`)
   const out: string[] = []
   for (const x of list) {
     if (typeof x === 'string' && /^[A-Za-z0-9][\w-]{0,127}\.[A-Za-z0-9][\w.-]{0,127}$/.test(x)) out.push(x.toLowerCase())
@@ -65,8 +71,29 @@ export async function openVsxLatest (id: string, fetcher: Fetcher, notes: string
   try { res = await fetcher(`https://open-vsx.org/api/${encodeURIComponent(ns)}/${encodeURIComponent(name)}/latest`) } catch (e) { errors.push(`${id}: Open VSX not read (${e instanceof Error ? e.message : String(e)})`); return null }
   if (res.status === 404) { notes.push(`${id}: not on Open VSX (not audited)`); return null }
   if (res.status !== 200) { errors.push(`${id}: Open VSX HTTP ${res.status}`); return null }
-  let meta: { version?: unknown, files?: { download?: unknown } }
+  let meta: { version?: unknown, preRelease?: unknown, files?: { download?: unknown } }
   try { meta = JSON.parse(await res.text()) as typeof meta } catch { errors.push(`${id}: Open VSX answer not JSON`); return null }
+  if (meta.preRelease === true) {
+    // "latest" is a pre-release: the newest stable version instead (newest first, at most 15 looked at).
+    const base = `https://open-vsx.org/api/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`
+    let versions: string[] = []
+    try {
+      const list = await fetcher(`${base}/versions?size=50`)
+      if (list.status === 200) versions = Object.keys((JSON.parse(await list.text()) as { versions?: Record<string, unknown> }).versions ?? {}).filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort(compareVersions).reverse()
+      else { errors.push(`${id}: Open VSX versions HTTP ${list.status}`); return null }
+    } catch (e) { errors.push(`${id}: Open VSX versions not read (${e instanceof Error ? e.message : String(e)})`); return null }
+    let stable: typeof meta | null = null
+    for (const v of versions.slice(0, 15)) {
+      try {
+        const r = await fetcher(`${base}/${encodeURIComponent(v)}`)
+        if (r.status !== 200) continue
+        const m = JSON.parse(await r.text()) as typeof meta
+        if (m.preRelease !== true) { stable = m; break }
+      } catch {}
+    }
+    if (stable === null) { notes.push(`${id}: only pre-releases among the newest versions on Open VSX (not audited)`); return null }
+    meta = stable
+  }
   const url = meta.files?.download
   if (typeof meta.version !== 'string' || typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { errors.push(`${id}: no download on Open VSX`); return null }
   let data: Uint8Array | null

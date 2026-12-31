@@ -96,7 +96,8 @@ export async function checkVersion (name: string, version: string, line: string[
     for (let i = lo; i <= hi; i++) {
       const x = scores.get(line[i] as string)
       const y = b < 0 ? null : scores.get(line[b] as string)
-      if (x != null && (y == null || x.matched > y.matched || (x.matched === y.matched && x.share > y.share))) b = i
+      // Ties: the release nearer the lockfile's (a tie at the window's edge must not extend the search).
+      if (x != null && (y == null || x.matched > y.matched || (x.matched === y.matched && (x.share > y.share || (x.share === y.share && Math.abs(i - at) < Math.abs(b - at)))))) b = i
     }
     return b
   }
@@ -115,7 +116,11 @@ export async function checkVersion (name: string, version: string, line: string[
   const better = (best.matched > mine.matched * MARGIN && best.matched - mine.matched >= MIN_MORE) || (best.matched >= mine.matched && best.share >= WHOLE && best.share >= mine.share + SHARE_GAP)
   // The package must be there to say anything: confirmed needs the lockfile's version, closer the closer release, at
   // least half present.
-  if (best.version === version || !better) return { result: mine.share >= CONFIRM ? 'confirmed' : 'unknown', compared: scored.length }
+  if (best.version === version || !better) {
+    // Confirmed only if no other release matches as well (identical code in several releases cannot confirm one).
+    const tie = scored.some((x) => x.version !== version && x.matched >= mine.matched && x.share >= mine.share)
+    return { result: mine.share >= CONFIRM && !tie ? 'confirmed' : 'unknown', compared: scored.length }
+  }
   if (best.share < CONFIRM) return { result: 'unknown', compared: scored.length }
   return { result: 'closer', closest: best.version, compared: scored.length }
 }
@@ -142,22 +147,30 @@ type OsvRange = { type?: string, events?: Array<{ introduced?: string, fixed?: s
  */
 export function searchCandidates (all: string[], ranges: OsvRange[], cap = 24): string[] {
   const sorted = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort(compareVersions)
-  const out = new Set<string>()
   const before = (v: string): string | undefined => { let b: string | undefined; for (const x of sorted) { if (compareVersions(x, v) < 0) b = x; else break } return b }
+  const after = (v: string): string | undefined => sorted.find((x) => compareVersions(x, v) > 0)
+  // Per range, its boundary releases on both sides: before its start, its start, its last affected release and the
+  // first one after it (the fix, or the release after last_affected).
+  const perRange: string[][] = []
   for (const r of ranges) {
     if (r.type !== 'SEMVER') continue
+    const own = new Set<string>()
     for (const e of r.events ?? []) {
-      // The range's first release and the one before it (a bundle older than the range must not match its start).
-      if (e.introduced !== undefined && e.introduced !== '0') { if (sorted.includes(e.introduced)) out.add(e.introduced); const b = before(e.introduced); if (b !== undefined) out.add(b) }
-      if (e.fixed !== undefined) { const b = before(e.fixed); if (b !== undefined) out.add(b); if (sorted.includes(e.fixed)) out.add(e.fixed) }
-      if (e.last_affected !== undefined && sorted.includes(e.last_affected)) out.add(e.last_affected)
+      if (e.introduced !== undefined && e.introduced !== '0') { if (sorted.includes(e.introduced)) own.add(e.introduced); const b = before(e.introduced); if (b !== undefined) own.add(b) }
+      if (e.fixed !== undefined) { const b = before(e.fixed); if (b !== undefined) own.add(b); if (sorted.includes(e.fixed)) own.add(e.fixed); else { const a = after(e.fixed); if (a !== undefined) own.add(a) } }
+      if (e.last_affected !== undefined) { if (sorted.includes(e.last_affected)) own.add(e.last_affected); const a = after(e.last_affected); if (a !== undefined) own.add(a) }
     }
+    if (own.size > 0) perRange.push([...own].sort(compareVersions).reverse())
   }
+  // Always the newest release of each major line; then the ranges' boundaries in turn (newest ranges first), so that a
+  // cap does not drop old ranges entirely.
+  const out = new Set<string>()
   const newestPerMajor = new Map<string, string>()
   for (const v of sorted) newestPerMajor.set(major(v), v)
-  for (const v of newestPerMajor.values()) out.add(v)
-  // Newest first when capping (installed extensions are mostly recent).
-  return [...out].sort(compareVersions).reverse().slice(0, cap).sort(compareVersions)
+  for (const v of [...newestPerMajor.values()].reverse()) if (out.size < cap) out.add(v)
+  perRange.sort((a, b) => compareVersions(b[0] as string, a[0] as string))
+  for (let k = 0; out.size < cap && perRange.some((r) => r.length > k); k++) for (const r of perRange) { const v = r[k]; if (v !== undefined && out.size < cap) out.add(v) }
+  return [...out].sort(compareVersions)
 }
 
 /**
