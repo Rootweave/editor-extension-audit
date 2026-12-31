@@ -37,7 +37,7 @@ const keyOf = (f: RemedyFinding): string => `${f.package}@${f.version}${f.how ==
 export type BytesFetcher = (url: string) => Promise<Uint8Array | null>
 
 const MAX_VSIX = 300 * 1024 * 1024
-const defaultBytes: BytesFetcher = async (url) => {
+export const defaultBytes: BytesFetcher = async (url) => {
   const res = await fetch(url, { headers: { 'user-agent': 'editor-extension-audit' } })
   if (!res.ok || res.body === null) return null
   const chunks: Uint8Array[] = []

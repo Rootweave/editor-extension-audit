@@ -24,6 +24,8 @@
   among the releases around their advisories' ranges; a finding only when every close release has the advisory.
 - CycloneDX 1.6 output (extensions with their packages nested; inlined packages and candidate sets too), also for
   `.vsix` files.
+- `recommended [DIR]`: the extensions a project recommends (`.vscode/extensions.json`), newest stable version from Open
+  VSX, audited like `.vsix` files.
 - Candidate versions narrowed by module comparison (bundler comments), as inlined-dependency-audit does.
 - Limits: files up to 64 MB, at most 256 MB of code per extension; `.vsix` target platform and pre-release from
   `extension.vsixmanifest`.

@@ -1,0 +1,75 @@
+// The extensions a project recommends (.vscode/extensions.json "recommendations", as VS Code and its forks read it),
+// fetched from Open VSX at their newest stable version and audited like .vsix files - for CI: "do the extensions this
+// repository recommends ship or inline vulnerable npm packages?". Extensions only on Microsoft's Marketplace are not
+// downloaded (its terms limit the use of its offerings to Microsoft's products); they are reported as not audited.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Fetcher } from './osv.js'
+import { defaultBytes, type BytesFetcher } from './remedy.js'
+
+/** JSON with comments and trailing commas (VS Code's settings format) -> JSON text. */
+export function stripJsonc (text: string): string {
+  let out = ''
+  let i = 0
+  const n = text.length
+  while (i < n) {
+    const c = text[i] as string
+    if (c === '"') {
+      // A string: copied as it is, escapes included.
+      let j = i + 1
+      while (j < n && text[j] !== '"') j += text[j] === '\\' ? 2 : 1
+      out += text.slice(i, j + 1)
+      i = j + 1
+      continue
+    }
+    if (c === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue }
+    out += c
+    i++
+  }
+  // Trailing commas before } or ] (outside strings: strings were copied whole, so a regex over the rest is safe only
+  // outside them; done token-wise).
+  let res = ''
+  let inString = false
+  for (let k = 0; k < out.length; k++) {
+    const ch = out[k] as string
+    if (inString) { res += ch; if (ch === '\\') { res += out[k + 1] ?? ''; k++ } else if (ch === '"') inString = false; continue }
+    if (ch === '"') { inString = true; res += ch; continue }
+    if (ch === ',') { let m = k + 1; while (m < out.length && /\s/.test(out[m] as string)) m++; if (out[m] === '}' || out[m] === ']') continue }
+    res += ch
+  }
+  return res
+}
+
+/** The extension ids a project recommends (lowercased, valid publisher.name only); null if there is no such file. */
+export function recommendations (dir: string, warnings: string[] = []): string[] | null {
+  let text: string
+  try { text = readFileSync(join(dir, '.vscode', 'extensions.json'), 'utf8') } catch { return null }
+  let doc: unknown
+  try { doc = JSON.parse(stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)) } catch { warnings.push(`${join(dir, '.vscode', 'extensions.json')}: not readable JSON`); return [] }
+  const list = typeof doc === 'object' && doc !== null ? (doc as { recommendations?: unknown }).recommendations : undefined
+  if (!Array.isArray(list)) return []
+  const out: string[] = []
+  for (const x of list) {
+    if (typeof x === 'string' && /^[A-Za-z0-9][\w-]{0,127}\.[A-Za-z0-9][\w.-]{0,127}$/.test(x)) out.push(x.toLowerCase())
+    else warnings.push(`.vscode/extensions.json: ${JSON.stringify(x).slice(0, 80)} is not an extension id`)
+  }
+  return [...new Set(out)]
+}
+
+/** The newest stable .vsix of `id` on Open VSX (universal build); null with the reason in `notes` if not there. */
+export async function openVsxLatest (id: string, fetcher: Fetcher, notes: string[], errors: string[], bytes: BytesFetcher = defaultBytes): Promise<{ version: string, bytes: Uint8Array } | null> {
+  const dot = id.indexOf('.')
+  const [ns, name] = [id.slice(0, dot), id.slice(dot + 1)]
+  let res
+  try { res = await fetcher(`https://open-vsx.org/api/${encodeURIComponent(ns)}/${encodeURIComponent(name)}/latest`) } catch (e) { errors.push(`${id}: Open VSX not read (${e instanceof Error ? e.message : String(e)})`); return null }
+  if (res.status === 404) { notes.push(`${id}: not on Open VSX (not audited)`); return null }
+  if (res.status !== 200) { errors.push(`${id}: Open VSX HTTP ${res.status}`); return null }
+  let meta: { version?: unknown, files?: { download?: unknown } }
+  try { meta = JSON.parse(await res.text()) as typeof meta } catch { errors.push(`${id}: Open VSX answer not JSON`); return null }
+  const url = meta.files?.download
+  if (typeof meta.version !== 'string' || typeof url !== 'string' || !url.startsWith('https://open-vsx.org/')) { errors.push(`${id}: no download on Open VSX`); return null }
+  const data = await bytes(url)
+  if (data === null) { errors.push(`${id}@${meta.version}: .vsix not read`); return null }
+  return { version: meta.version, bytes: data }
+}

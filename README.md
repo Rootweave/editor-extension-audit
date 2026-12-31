@@ -19,6 +19,7 @@ npm ci && npm run build
 node dist/cli.js [--home DIR] [--json]      # installed extensions: shipped and inlined npm packages with OSV advisories
 node dist/cli.js list                       # installed extensions of VS Code, Cursor, Windsurf, VSCodium, servers
 node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
+node dist/cli.js recommended [DIR]          # the extensions DIR/.vscode/extensions.json recommends (from Open VSX)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
 node dist/cli.js [vsix FILE...] --cyclonedx # CycloneDX 1.6 SBOM: extensions with their npm packages nested
 node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
@@ -57,6 +58,12 @@ skipped. Extensions installed in WSL or on an SSH host live on that machine
 (in `~/.vscode-server/extensions` and the like): run the tool there, or point
 `--extensions-dir` at the folder (from Windows, for example
 `\\wsl.localhost\Ubuntu\home\USER\.vscode-server\extensions`).
+
+**Recommended extensions.** `recommended [DIR]` reads the extensions a
+project recommends (`.vscode/extensions.json`, comments allowed) and audits
+the newest stable version of each from Open VSX - for CI, or before adopting
+a project's setup. Extensions only on Microsoft's Marketplace are listed as
+not audited (they are not downloaded from there).
 
 **Shipped packages.** Every `node_modules` in an extension (also `server/`
 and `client/`), without following symbolic links.

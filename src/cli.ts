@@ -2,6 +2,7 @@
 // editor-extension-audit: the npm packages inside installed editor extensions (or .vsix files), shipped and inlined,
 // with OSV advisories and Open VSX remedies (see HELP).
 import { existsSync, readFileSync } from 'node:fs'
+import { openVsxLatest, recommendations } from './recommended.js'
 import { auditExtensions, auditVsix, readVsix, refuted, type ExtensionResult, type ShippedPackage, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
 // Text output: control characters from extension files (names, versions, paths) are shown as "?", so a package.json
@@ -23,6 +24,8 @@ Commands:
   (none)             audit the installed extensions
   list               list the installed extensions
   vsix FILE...       audit .vsix files (read without unpacking)
+  recommended [DIR]  audit the extensions DIR/.vscode/extensions.json
+                     recommends (newest stable version from Open VSX)
 
 Options:
   --home DIR         look for editor folders under DIR instead of your home
@@ -55,8 +58,9 @@ async function main (argv: string[]): Promise<number> {
     const a = argv[k] as string
     if (WITH_VALUE.has(a)) { if (argv[k + 1] === undefined || (argv[k + 1] as string).startsWith('--')) { warn(`editor-extension-audit: ${a} needs a value`); return 2 } k++; continue }
     if (a.startsWith('-')) { if (!FLAGS.has(a)) { warn(`editor-extension-audit: unknown option ${a} (see --help)`); return 2 } continue }
-    if (k === 0 && (a === 'list' || a === 'vsix')) continue
+    if (k === 0 && (a === 'list' || a === 'vsix' || a === 'recommended')) continue
     if (argv[0] === 'vsix') continue
+    if (argv[0] === 'recommended' && argv.slice(1, k).every((x, j, xs) => x.startsWith('-') || WITH_VALUE.has(xs[j - 1] ?? ''))) continue
     warn(`editor-extension-audit: unexpected argument ${a} (see --help)`)
     return 2
   }
@@ -79,7 +83,25 @@ async function main (argv: string[]): Promise<number> {
   let result
   let unreadable = false
   const shippedByPath = new Map<string, ShippedPackage[]>()
-  if (argv[0] === 'vsix') {
+  if (argv[0] === 'recommended') {
+    // The extensions a project recommends (.vscode/extensions.json), newest stable version from Open VSX.
+    const dir = argv.slice(1).find((a, k, rest) => !a.startsWith('-') && !WITH_VALUE.has(rest[k - 1] ?? '')) ?? '.'
+    const ids = recommendations(dir, warnings)
+    if (ids === null) { warn(`editor-extension-audit: no .vscode/extensions.json in ${dir}`); return 2 }
+    const files: Array<{ path: string, bytes: Uint8Array }> = []
+    const notes: string[] = []
+    const errors: string[] = []
+    for (const id of ids) {
+      const latest = await openVsxLatest(id, globalThis.fetch as never, notes, errors)
+      // Labelled by its Open VSX page.
+      if (latest !== null) files.push({ path: `https://open-vsx.org/extension/${id.replace('.', '/')}/${latest.version}`, bytes: latest.bytes })
+    }
+    for (const n of notes) warn(`warning: ${n}`)
+    for (const e of errors) warn(`warning: ${e}`)
+    if (errors.length > 0) unreadable = true
+    result = await auditVsix(files, { ...options, remedy: false })
+    if (argv.includes('--cyclonedx')) for (const f of files) { try { shippedByPath.set(f.path, readVsix(f.bytes).shipped) } catch {} }
+  } else if (argv[0] === 'vsix') {
     // Extension packages (.vsix files), read without unpacking them.
     const files: Array<{ path: string, bytes: Uint8Array }> = []
     for (const file of argv.slice(1).filter((a, k, rest) => !a.startsWith('-') && !WITH_VALUE.has(rest[k - 1] ?? ''))) {
@@ -127,7 +149,7 @@ async function main (argv: string[]): Promise<number> {
           : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}${m.otherAdvisories.length > 0 ? `, other advisories ${m.otherAdvisories.length} (${m.otherAdvisories.join(', ')})` : ''}${m.undetermined.length > 0 ? `, cannot tell ${m.undetermined.length} (${m.undetermined.join(', ')})` : ''}`)
       }
     }
-    say(`${result.extensions.length} ${argv[0] === 'vsix' ? '.vsix files' : 'extensions'}; ${result.extensions.filter(affected).length} ship or inline npm packages with advisories.`)
+    say(`${result.extensions.length} ${argv[0] === 'vsix' ? '.vsix files' : argv[0] === 'recommended' ? 'recommended extensions (from Open VSX)' : 'extensions'}; ${result.extensions.filter(affected).length} ship or inline npm packages with advisories.`)
     const unknown = result.extensions.map((r) => (r.inlined ?? []).filter((i) => i.version === null && i.candidates === undefined).length)
     const unknownTotal = unknown.reduce((a, b) => a + b, 0)
     if (unknownTotal > 0) say(`${unknownTotal} inlined package${unknownTotal === 1 ? '' : 's'} in ${unknown.filter((n) => n > 0).length} extension${unknown.filter((n) => n > 0).length === 1 ? '' : 's'} could not be checked: no version in the files, and none from the extension repository's lockfile (see "inlined" in --json).`)
