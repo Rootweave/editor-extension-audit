@@ -63,3 +63,8 @@ by fingerprints. So versions from a lockfile are checked against the code by def
 releases, the search extending while the best match is at its edge): of 20 such findings, 9 confirmed, 2 closer to
 another release (1 refuted), 9 cannot be told (packages partly bundled); and 1 finding added (protobufjs: lockfile 7.6.6,
 code 7.5.5, affected).
+
+## The top 200 with the tool (2026-12-31, scripts/measure-top.mjs, docs/measurements/openvsx-top200-tool-2026-12-31.jsonl)
+
+Same extension versions as on 2026-12-30: 46 of 194 readable (24%) contain npm package versions with advisories (14
+ship 65 copies, 33 inline 110), 2 more with all-affected candidate sets; 1 finding refuted by the version check.

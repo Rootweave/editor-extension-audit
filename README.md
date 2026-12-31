@@ -105,6 +105,24 @@ Live Server 5.7.10.
 
 ## Measurements
 
+**The 200 most-downloaded Open VSX extensions, audited with this tool**
+(2026-12-31, `scripts/measure-top.mjs`, the same extension versions as the
+measurements of 2026-12-30 below; inlined-dependency-audit's detection, the
+version check, no remedies;
+`docs/measurements/openvsx-top200-tool-2026-12-31.jsonl`): of 194 readable
+extensions (6 over 150 MB skipped), **46 (24%) contain npm package versions
+with OSV advisories** - 14 ship 65 such copies in `node_modules`, 33 inline
+110 into their bundles (e.g. dompurify in Quarto, GitLab Workflow, Google's
+Data Cloud, Markdown Preview Enhanced, Mermaid, SQLite Viewer; @babel/core in
+Tailwind CSS IntelliSense, Prisma, GraphQL, Cline; minimatch/brace-expansion
+in Go, PowerShell, basedpyright, Kotlin and VS Code's built-in npm and JSON
+extensions as published on Open VSX); 2 more have only candidate sets that
+are all affected; the version check refuted 1 finding. 67 extensions inline
+npm packages (3,548, 2,229 with exact versions). Part of the difference from
+the 40 of 2026-12-30 is advisories published in between.
+
+Earlier measurements (scripts that read the files directly):
+
 Shipped packages in the 200 most-downloaded Open VSX extensions (2026-12-30,
 `docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl`): 39 ship npm
 packages, 14 of them versions with OSV advisories (62 copies), e.g. Live
