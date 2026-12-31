@@ -27,7 +27,8 @@ rights; they bundle npm packages.
 1. Inlined packages with exact versions (inlined-dependency-audit's detection: bundler comments, sourcemaps, versioned
    paths, the extension repository's lockfile at its version tag, module comparison, optional fingerprints).
 2. Installed-extension discovery across editors and platforms (extension folders, `extensions.json`, remote servers).
-3. Remedies: does the newest version on the Marketplace / Open VSX still ship an affected copy?
+3. Remedies: does the newest version on Open VSX still ship (or inline) an affected copy? (Not the Marketplace: its terms
+   limit the use of its offerings to Microsoft's products.)
 4. Output for inventories: text, JSON, CycloneDX (one component per extension with nested packages).
 
 ## Shipped packages in the top 200 (2026-12-30, scripts/measure-shipped.mjs, docs/measurements/openvsx-top200-shipped-2026-12-30.jsonl)
@@ -47,4 +48,17 @@ versions, 27 inline versions with OSV advisories (dompurify in Quarto, GitLab Wo
 Enhanced, Mermaid, SQLite Viewer...; @babel/core in Tailwind CSS IntelliSense, Prisma, GraphQL, Cline; @modelcontextprotocol/sdk
 in Roo Code and Kimi Code; minimatch/semver in basedpyright, Red Hat Ansible). With the shipped packages: 40 of 194
 (21%) contain npm package versions with advisories. Inlined packages are what package.json-based tools cannot see; this
-tool reports them once it uses inlined-dependency-audit's detection.
+tool reports them through inlined-dependency-audit's detection (wired in 2026-12-31).
+
+## Versions from the extension repositories' lockfiles (2026-12-31, scripts/measure-lockfile.mjs)
+
+The 40 of those extensions whose bundles name packages without versions (2,247 inlined packages): with release tags
+`v<version>`/`<version>` at the repository root on GitHub, 1,238 got exact versions; tags found by name in git's ref
+advertisement (v1.142.0-vsix, release-v0.32.3, amazonq/v2.13.0, extensions-110.4.0), the extension's folder in its
+repository (vscode-go keeps it in extension/) and gitlab.com raise that to 1,433; findings 53 -> 58.
+
+Lesson (precision): a lockfile describes the extension's own build. GitLab Workflow copies a prebuilt language-server
+bundle from a dependency; its lockfile pins cross-spawn 7.0.6 (affected), but the bundled code matches 7.1.2 (fixed)
+by fingerprints. So findings whose version comes from a lockfile are checked against the code by default (lockfile
+version vs. up to 5 releases on each side): of 21 such findings, 10 confirmed, 2 closer to another release (1 of them
+refuted), 9 cannot be told (packages partly bundled).
