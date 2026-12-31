@@ -214,3 +214,14 @@ test('remedy: a package that moved between node_modules and the bundle is still 
   assert.deepEqual(r.extensions[0].remedy.stillAffected.sort(), ['lodash@4.17.15', 'ws@8.0.0 (inlined)'])
   assert.deepEqual(r.extensions[0].remedy.notShipped, [])
 })
+
+test('ownFiles: code and package.json files outside node_modules and .git, no symbolic links', async () => {
+  const { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { ownFiles } = await import('../dist/inlined.js')
+  const root = mkdtempSync(join(tmpdir(), 'eea-own-'))
+  for (const f of ['package.json', 'dist/a.js', 'dist/a.js.map', 'dist/b.mjs', 'media/x.png', 'node_modules/q/index.js', '.git/x.js']) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), 'x') }
+  try { symlinkSync(join(root, 'dist', 'a.js'), join(root, 'dist', 'link.js')) } catch {}
+  assert.deepEqual([...ownFiles(root).keys()].sort(), ['dist/a.js', 'dist/a.js.map', 'dist/b.mjs', 'package.json'])
+})

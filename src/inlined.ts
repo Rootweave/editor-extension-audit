@@ -3,6 +3,8 @@
 // extension repository's lockfile at its version tag for packages named without a version. The detection package is
 // loaded when available (injected in tests); without it, inlined packages are not reported and a note says so.
 import type { Extension } from './discover.js'
+import { lstatSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Fetcher } from './osv.js'
 import { compareVersions } from './remedy.js'
 import type { Fingerprinting } from './deep.js'
@@ -20,7 +22,8 @@ export interface InlinedFound {
 
 /** The parts of @rootweave/inlined-dependency-audit used here. */
 export interface Detection extends Partial<Fingerprinting> {
-  packageFiles: (root: string) => Map<string, string>
+  /** Not used (the extension's files are read here, with the same limits as .vsix files). */
+  packageFiles?: (root: string) => Map<string, string>
   reachableFiles: (manifest: object, files: Map<string, string>) => Set<string>
   detectInlined: (manifest: object, files: Map<string, string>, reachable?: Set<string>) => Array<{ name: string, version: string | null, evidence: Array<{ kind: string, file: string }> }>
   /** Where a repository field points (GitHub or gitlab.com): its name and raw file URLs. Optional: without it only
@@ -40,7 +43,7 @@ export const loadDetection: DetectionLoader = async () => {
  * versions from the files, else the extension repository's lockfile at its version tag.
  */
 export async function inlinedPackages (ext: Extension, manifest: { repository?: unknown, version?: unknown }, detection: Detection, fetcher: Fetcher, notes: string[], errors: string[], given?: Map<string, string>): Promise<InlinedFound[]> {
-  const files = given ?? detection.packageFiles(ext.path)
+  const files = given ?? ownFiles(ext.path, notes)
   const found = detection.detectInlined({ ...manifest, name: `${ext.publisher}.${ext.name}` }, files, detection.reachableFiles(manifest, files))
   const out: InlinedFound[] = found.map((i) => ({ name: i.name, version: i.version, how: [...new Set(i.evidence.map((e) => e.kind))], files: [...new Set(i.evidence.map((e) => e.file))].sort() }))
   if (out.some((i) => i.version === null)) {
@@ -131,4 +134,37 @@ export async function isExtensionAt (raw: (ref: string, file: string) => string,
 export async function extensionFolder (raw: (ref: string, file: string) => string, tag: string, ext: { publisher: string, name: string }, fetcher: Fetcher): Promise<string | null> {
   for (const dir of [...new Set(FOLDERS(ext.name))]) if (await isExtensionAt(raw, tag, dir, ext, fetcher) === true) return dir
   return null
+}
+
+// The files inlined-package detection reads, as for .vsix files: code and package.json files outside node_modules and
+// .git, no symbolic links, each at most 32 MB, all at most 256 MB.
+const CODE = /\.(c|m)?js(\.map)?$|(^|\/)package\.json$/
+const MAX_FILE = 32 * 1024 * 1024
+const MAX_TOTAL = 256 * 1024 * 1024
+
+/** An installed extension's own code files (relative path -> text). */
+export function ownFiles (root: string, warnings: string[] = []): Map<string, string> {
+  const out = new Map<string, string>()
+  let total = 0
+  let full = false
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (depth > 30 || full) return
+    let entries: string[]
+    try { entries = readdirSync(dir).sort() } catch { return }
+    for (const e of entries) {
+      if (e === 'node_modules' || e === '.git') continue
+      const p = join(dir, e)
+      const r = rel === '' ? e : `${rel}/${e}`
+      let st
+      try { st = lstatSync(p) } catch { continue }
+      if (st.isSymbolicLink()) continue
+      if (st.isDirectory()) { walk(p, r, depth + 1); continue }
+      if (!st.isFile() || !CODE.test(r)) continue
+      if (st.size > MAX_FILE) { warnings.push(`${p}: larger than 32 MB, not read`); continue }
+      if (total + st.size > MAX_TOTAL) { warnings.push(`${root}: more than 256 MB of code, the rest not read`); full = true; return }
+      try { out.set(r, readFileSync(p, 'utf8')); total += st.size } catch {}
+    }
+  }
+  walk(root, '', 0)
+  return out
 }
