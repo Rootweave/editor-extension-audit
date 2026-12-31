@@ -72,7 +72,7 @@ ship 65 copies, 33 inline 110), 2 more with all-affected candidate sets; 1 findi
 ## With --deep (2026-12-31, docs/measurements/openvsx-top200-deep-2026-12-31.jsonl)
 
 Inlined packages named without any version, if they have OSV advisories at all, compared by fingerprints with their
-releases around the advisories' ranges: 56 of 194 (29%) contain vulnerable npm package versions; 51 more findings in
+releases around the advisories' ranges: 56 of 194 (29%) contain vulnerable npm package versions; 49 more findings in
 13 extensions, 10 of which had none. Versions found this way are the best match among the releases compared.
 
 ## CI use: recommended extensions
