@@ -61,7 +61,8 @@ async function main (argv: string[]): Promise<number> {
   }
   const result = await auditExtensions(found, { remedy: !argv.includes('--no-remedy') })
   for (const w of [...warnings, ...result.warnings]) warn(`warning: ${w}`)
-  if (result.notes.length > 0) warn(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (remedies that could not be determined; see "notes" in --json)`)
+  if (result.notes.length > 0) warn(`editor-extension-audit: ${result.notes.length} note${result.notes.length === 1 ? '' : 's'} (versions or remedies that could not be determined; see "notes" in --json)`)
+  if (!result.inlinedDetection && !argv.includes('--json') && !argv.includes('--cyclonedx')) warn('editor-extension-audit: packages inlined into extensions\' own files are not looked for: install @rootweave/inlined-dependency-audit next to this package for that')
   if (argv.includes('--cyclonedx')) {
     let version = '0.0.0'
     try { version = String((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version ?? version) } catch {}
@@ -69,9 +70,10 @@ async function main (argv: string[]): Promise<number> {
   } else if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1))
   else {
     for (const r of result.extensions) {
-      if (r.findings.length === 0) continue
+      if (r.findings.length === 0 && (r.possible ?? []).length === 0) continue
       say(`${r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
-      for (const f of r.findings) say(`  ${f.package}@${f.version} (${f.path}): ${f.advisories.join(', ')}`)
+      for (const f of r.findings) say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}` : f.path}): ${f.advisories.join(', ')}`)
+      for (const f of r.possible ?? []) say(`  ${f.package}@${f.candidates.join(' or ')} (inlined in ${f.path}; every candidate affected): ${f.advisories.join(', ')}`)
       if (r.remedy) {
         const m = r.remedy
         say(m.newer === null
@@ -79,10 +81,13 @@ async function main (argv: string[]): Promise<number> {
           : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}${m.otherAdvisories.length > 0 ? `, other advisories ${m.otherAdvisories.length} (${m.otherAdvisories.join(', ')})` : ''}`)
       }
     }
-    say(`${found.length} extensions; ${result.extensions.filter((r) => r.findings.length > 0).length} ship npm packages with advisories.`)
+    say(`${found.length} extensions; ${result.extensions.filter((r) => r.findings.length > 0 || (r.possible ?? []).length > 0).length} ship or inline npm packages with advisories.`)
+    const unknown = result.extensions.map((r) => (r.inlined ?? []).filter((i) => i.version === null && i.candidates === undefined).length)
+    const unknownTotal = unknown.reduce((a, b) => a + b, 0)
+    if (unknownTotal > 0) say(`${unknownTotal} inlined package${unknownTotal === 1 ? '' : 's'} in ${unknown.filter((n) => n > 0).length} extension${unknown.filter((n) => n > 0).length === 1 ? '' : 's'} could not be checked: no version in the files, and none from the extension repository's lockfile (see "inlined" in --json).`)
   }
   if (result.incomplete) return 2
-  return result.extensions.some((r) => r.findings.length > 0) ? 1 : 0
+  return result.extensions.some((r) => r.findings.length > 0 || (r.possible ?? []).length > 0) ? 1 : 0
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code }, (e) => { warn(`editor-extension-audit: ${e instanceof Error ? e.message : String(e)}`); process.exitCode = 2 })

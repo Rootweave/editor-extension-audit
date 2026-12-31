@@ -10,11 +10,19 @@ known vulnerabilities in them.
 
 It audits the extensions installed on a machine (or `.vsix` files): the npm
 packages each one ships in `node_modules/`, their OSV advisories, and whether
-the newest version on Open VSX still has them. Planned: the packages inlined
-into extensions' own bundles (bundler comments, sourcemaps, and the
-extension repository's lockfile at the released version, using
+the newest version on Open VSX still has them; and the packages inlined into
+extensions' own bundles (bundler comments, sourcemaps, license banners, and
+the extension repository's lockfile at the released version), using
 [inlined-dependency-audit](https://github.com/Rootweave/inlined-dependency-audit)'s
-detection) - the larger part, by the measurements below.
+detection when that package is installed next to this one (it is not on npm
+yet; until then inlined packages are not looked for, and the output says so).
+Inlined packages are the larger part, by the measurements below. Their
+limits: a package inlined without its name in the files is not seen; a
+package named without a version is checked only when the extension's GitHub
+repository has a lockfile at the release's tag (GitLab and other hosts are
+not read), and a package with several versions in that lockfile is reported
+only when every one of them is affected. The Open VSX remedy covers shipped
+packages only so far.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):

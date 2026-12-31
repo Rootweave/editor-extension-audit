@@ -20,9 +20,17 @@ export function toCycloneDX (result: AuditResult, shipped: Map<string, ShippedPa
       refs.set(`${p.name}@${p.version}`, [...(refs.get(`${p.name}@${p.version}`) ?? []), ref])
       return { type: 'library', 'bom-ref': ref, name: p.name, version: p.version, purl: purl(p.name, p.version), properties: [{ name: 'eea:path', value: p.path }] }
     })
+    // Inlined packages with an exact version: nested too, with the file holding them.
+    const inlinedRefs = new Map<string, string[]>()
+    for (const i of r.inlined ?? []) {
+      if (i.version === null) continue
+      const ref = unique(`${host}#inlined:${i.name}@${i.version}`)
+      inlinedRefs.set(`${i.name}@${i.version}`, [...(inlinedRefs.get(`${i.name}@${i.version}`) ?? []), ref])
+      nested.push({ type: 'library', 'bom-ref': ref, name: i.name, version: i.version, purl: purl(i.name, i.version), properties: [{ name: 'eea:inlined-in', value: i.files.join(', ') }, { name: 'eea:recognized-by', value: i.how.join(', ') }] })
+    }
     for (const f of r.findings) {
       // Every copy of that version (one name@version can be shipped at several paths).
-      for (const ref of refs.get(`${f.package}@${f.version}`) ?? []) {
+      for (const ref of (f.how === 'inlined' ? inlinedRefs : refs).get(`${f.package}@${f.version}`) ?? []) {
         for (const id of f.advisories) { const s = vulns.get(id) ?? new Set<string>(); s.add(ref); vulns.set(id, s) }
       }
     }

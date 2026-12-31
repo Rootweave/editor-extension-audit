@@ -10,4 +10,7 @@
   ships, still has, or ships with other advisories (unknown, not "none", when Open VSX lists too many newer versions).
 - Untrusted extension files: only npm names and semver versions are looked up, control characters are not printed,
   malformed manifests are skipped with a warning.
+- Packages inlined into extensions' own files, through @rootweave/inlined-dependency-audit when installed (exact versions
+  from the files or the extension repository's lockfile at the version tag; candidate sets reported only when all are
+  affected); in the text, JSON and CycloneDX output.
 - CycloneDX 1.6 output (extensions with their packages nested).
