@@ -17,4 +17,7 @@
 - The extension repository's lockfile: release tags found by name (v1.2.3-vsix, release-v1.2.3, amazonq/v1.2.3, ...)
   through git's ref advertisement, the extension's folder in its repository (extension/, client/, packages/NAME, ...),
   GitHub and gitlab.com; inlined findings say when their version comes from that lockfile.
+- Version check: inlined findings whose version comes from the lockfile are compared with the bundle's code (fingerprints
+  of nearby releases from npm); a finding whose code matches an unaffected release better does not count for the exit
+  status. `--no-version-check`.
 - CycloneDX 1.6 output (extensions with their packages nested).

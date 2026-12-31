@@ -24,9 +24,18 @@ not read), and a package with several versions in that lockfile is reported
 only when every one of them is affected. A version from the lockfile is the
 one the extension's own build used; for a bundle the extension copies in
 prebuilt from a dependency (a language server, for example), the dependency's
-build may have used another version (such findings say that their version
-comes from the lockfile). Files larger than 32 MB (some sourcemaps) are not
-read.
+build may have used another version. So such findings are checked against
+the bundle's code (code fingerprints, from inlined-dependency-audit): the
+lockfile's version and up to 5 releases on each side of it in its major line
+are downloaded from npm and compared. The finding then says whether the code
+confirms the version, matches another release better (and whether that one
+is affected too), or cannot tell. A finding whose code matches an unaffected
+release better is still listed, but does not count for the exit status.
+`--no-version-check` skips this (it downloads a few tarballs per such
+finding). Example: GitLab Workflow 7.11.1's language server bundle; the
+extension's lockfile pins cross-spawn 7.0.6 (affected), but the bundled code
+matches 7.1.2 (44 of 59 fingerprints, 7.0.6: 27 of 49), which is fixed.
+Files larger than 32 MB (some sourcemaps) are not read.
 
 Measured on 2026-12-30 (the 60 most-downloaded extensions on Open VSX,
 `docs/measurements/openvsx-top60-2026-12-30.jsonl`, an earlier script):
@@ -45,6 +54,8 @@ node dist/cli.js list                       # installed extensions of VS Code, C
 node dist/cli.js vsix FILE.vsix... [--json] # the same for .vsix files (read without unpacking)
 node dist/cli.js --extensions-dir DIR       # one extensions folder only (an editor's --extensions-dir)
 node dist/cli.js --cyclonedx                # CycloneDX 1.6 SBOM: extensions with their npm packages nested
+node dist/cli.js --no-remedy                # without the Open VSX lookup of newer versions
+node dist/cli.js --no-version-check         # without the fingerprint check of versions from lockfiles
 ```
 
 Installed extensions are found in the folders of VS Code, Insiders, Cursor,

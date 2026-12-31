@@ -5,6 +5,7 @@
 import type { Extension } from './discover.js'
 import type { Fetcher } from './osv.js'
 import { compareVersions } from './remedy.js'
+import type { Fingerprinting } from './deep.js'
 
 export interface InlinedFound {
   name: string
@@ -18,7 +19,7 @@ export interface InlinedFound {
 }
 
 /** The parts of @rootweave/inlined-dependency-audit used here. */
-export interface Detection {
+export interface Detection extends Partial<Fingerprinting> {
   packageFiles: (root: string) => Map<string, string>
   reachableFiles: (manifest: object, files: Map<string, string>) => Set<string>
   detectInlined: (manifest: object, files: Map<string, string>, reachable?: Set<string>) => Array<{ name: string, version: string | null, evidence: Array<{ kind: string, file: string }> }>

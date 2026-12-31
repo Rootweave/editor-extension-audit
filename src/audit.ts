@@ -7,6 +7,7 @@ import { inlinedPackages, loadDetection, type Detection, type InlinedFound } fro
 import { osvAdvisories, type Fetcher } from './osv.js'
 import { openVsxRemedy, type BytesFetcher, type Remedy } from './remedy.js'
 import { readVsix, type VsixContents } from './vsix.js'
+import { checkVersion, type Fingerprinting, type VersionCheck } from './deep.js'
 import { shippedPackages, type ShippedPackage } from './shipped.js'
 
 /** A copy of an npm package with advisories: in node_modules (path: its folder) or inlined (path: the file holding it). */
@@ -19,6 +20,8 @@ export interface ExtensionFinding {
   /** Inlined: how the package and its version were recognized ("upstream-lockfile": the version is the one the
    * extension repository's lockfile pins). */
   recognizedBy?: string[]
+  /** For a version from the lockfile: whether the bundle's code matches it (see deep.ts). */
+  versionCheck?: VersionCheck
 }
 /**
  * An inlined package whose version is one of several (the extension repository's lockfile pins more than one), every
@@ -62,9 +65,24 @@ export interface AuditOptions {
   bytes?: BytesFetcher
   /** Inlined-package detection (default: @rootweave/inlined-dependency-audit if installed; null: not looked for). */
   detection?: Detection | null
+  /** Check inlined findings whose version comes from the repository lockfile by code fingerprints (default true;
+   * downloads nearby releases of each such package from npm). */
+  versionCheck?: boolean
 }
 
-interface Item { extension: Extension, shipped: ShippedPackage[], inlined: InlinedFound[] | null }
+interface Item {
+  extension: Extension
+  shipped: ShippedPackage[]
+  inlined: InlinedFound[] | null
+  /** An extension file's text by relative path (undefined: not readable). */
+  read: (rel: string) => string | undefined
+}
+
+const MAX_FILE = 32 * 1024 * 1024
+const fileReader = (root: string) => (rel: string): string | undefined => {
+  if (rel === '' || rel.split('/').some((x) => x === '' || x === '.' || x === '..')) return undefined
+  try { const f = join(root, rel); return statSync(f).size > MAX_FILE ? undefined : readFileSync(f, 'utf8') } catch { return undefined }
+}
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -82,7 +100,7 @@ export async function auditExtensions (extensions: Extension[], options: AuditOp
     if (detection !== null) {
       try { inlined = await inlinedPackages(e, manifestOf(e.path), detection, fetcher, notes, errors) } catch (err) { warnings.push(`${e.id}: inlined packages not read (${message(err)})`) }
     }
-    items.push({ extension: e, shipped, inlined })
+    items.push({ extension: e, shipped, inlined, read: fileReader(e.path) })
   }
   return await finish(items, detection, fetcher, options, warnings, errors, notes)
 }
@@ -106,7 +124,8 @@ export async function auditVsix (files: Array<{ path: string, bytes: Uint8Array 
     if (detection !== null) {
       try { inlined = await inlinedPackages(extension, v.manifest, detection, fetcher, notes, errors, v.files) } catch (err) { warnings.push(`${f.path}: inlined packages not read (${message(err)})`) }
     }
-    items.push({ extension, shipped: v.shipped, inlined })
+    const files = v.files
+    items.push({ extension, shipped: v.shipped, inlined, read: (rel) => files.get(rel) })
   }
   return await finish(items, detection, fetcher, options, warnings, errors, notes)
 }
@@ -140,6 +159,7 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
     }
     return { extension, shipped: shipped.length, ...(inlined !== null ? { inlined } : {}), findings, ...(possible.length > 0 ? { possible } : {}) }
   })
+  if (options.versionCheck !== false && detection !== null) await checkVersions(items, results, detection, fetcher, notes)
   // Remedies: the newest version on Open VSX, and what happens there to each finding (inlined ones through the same
   // detection on the newer .vsix).
   if (options.remedy !== false) {
@@ -160,3 +180,30 @@ async function finish (items: Item[], detection: Detection | null, fetcher: Fetc
   }
   return { extensions: results, warnings: [...warnings, ...errors], notes, incomplete: errors.length > 0, inlinedDetection: detection !== null }
 }
+
+const fingerprinting = (d: Detection): Fingerprinting | null =>
+  d.fingerprints !== undefined && d.containment !== undefined && d.packagePrints !== undefined && d.cachedBytes !== undefined
+    ? { fingerprints: d.fingerprints, containment: d.containment, packagePrints: d.packagePrints, cachedBytes: d.cachedBytes }
+    : null
+
+/** The inlined findings whose version comes from the lockfile, checked by fingerprints. */
+async function checkVersions (items: Item[], results: ExtensionResult[], detection: Detection, fetcher: Fetcher, notes: string[]): Promise<void> {
+  const fp = fingerprinting(detection)
+  if (fp === null) { notes.push('version check: the installed inlined-dependency-audit has no fingerprints'); return }
+  const printsOf = fp.packagePrints(fetcher, fp.cachedBytes(null), notes)
+  const advisoriesOf = async (name: string, version: string): Promise<string[] | null> => (await osvAdvisories([{ name, version }], fetcher, [])).get(`${name}@${version}`) ?? null
+  for (let k = 0; k < results.length; k++) {
+    const r = results[k] as ExtensionResult
+    const item = items[k] as Item
+    for (const f of r.findings) {
+      if (f.how !== 'inlined' || f.recognizedBy?.includes('upstream-lockfile') !== true) continue
+      const found = (item.inlined ?? []).find((i) => i.name === f.package && i.version === f.version)
+      // The code holding it: the files named as evidence (a sourcemap stands for the file it maps).
+      const code = [...new Set((found?.files ?? []).map((x) => x.replace(/\.map$/, '')))].map((x) => item.read(x)).filter((x): x is string => x !== undefined)
+      try { f.versionCheck = await checkVersion(f.package, f.version, code, f.advisories, fp, printsOf, fetcher, advisoriesOf) } catch (e) { notes.push(`${r.extension.id}: ${f.package}@${f.version} not checked (${message(e)})`) }
+    }
+  }
+}
+
+/** A finding whose lockfile version the bundle's code contradicts, with the closer release not affected. */
+export const refuted = (f: ExtensionFinding): boolean => f.versionCheck?.result === 'closer' && f.versionCheck.closestAffected === false

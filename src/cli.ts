@@ -3,13 +3,16 @@
 // advisories (inlined packages follow). Exit status: 2 if OSV could not be read, 1 if an extension ships a package
 // with advisories, else 0.
 import { existsSync, readFileSync } from 'node:fs'
-import { auditExtensions, auditVsix, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
+import { auditExtensions, auditVsix, refuted, type ExtensionResult, extensionsIn, installedExtensions, shippedPackages, toCycloneDX } from './index.js'
 
 // Text output: control characters from extension files (names, versions, paths) are shown as "?", so a package.json
 // cannot move the cursor, erase lines or send terminal sequences (tabs kept: the list's columns). JSON output escapes them.
 const clean = (s: string): string => s.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g, '?')
 const say = (s: string): void => { console.log(clean(s)) }
 const warn = (s: string): void => { console.error(clean(s)) }
+
+// Findings that count (a finding whose version the code contradicts, with an unaffected closer release, is listed only).
+const affected = (r: ExtensionResult): boolean => r.findings.some((f) => !refuted(f)) || (r.possible ?? []).length > 0
 
 async function main (argv: string[]): Promise<number> {
   const i = argv.indexOf('--home')
@@ -27,7 +30,7 @@ async function main (argv: string[]): Promise<number> {
     else for (const e of found) say(`${e.editor}\t${e.id}@${e.version}\t${e.path}`)
     return 0
   }
-  const options = { remedy: !argv.includes('--no-remedy') }
+  const options = { remedy: !argv.includes('--no-remedy'), versionCheck: !argv.includes('--no-version-check') }
   let result
   let unreadable = false
   if (argv[0] === 'vsix') {
@@ -51,7 +54,16 @@ async function main (argv: string[]): Promise<number> {
     for (const r of result.extensions) {
       if (r.findings.length === 0 && (r.possible ?? []).length === 0) continue
       say(`${r.extension.editor === 'vsix' ? r.extension.path : r.extension.editor}: ${r.extension.id}@${r.extension.version}`)
-      for (const f of r.findings) say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? '; version from the repository lockfile' : ''}` : f.path}): ${f.advisories.join(', ')}`)
+      for (const f of r.findings) {
+        const check = f.versionCheck === undefined
+          ? ''
+          : f.versionCheck.result === 'confirmed'
+            ? ', confirmed by its code'
+            : f.versionCheck.result === 'closer'
+              ? `; its code matches ${f.versionCheck.closest ?? ''} better${f.versionCheck.closestAffected === true ? ' (affected too)' : f.versionCheck.closestAffected === false ? ' (not affected by these advisories)' : ''}`
+              : ', not confirmed by its code'
+        say(`  ${f.package}@${f.version} (${f.how === 'inlined' ? `inlined in ${f.path}${f.recognizedBy?.includes('upstream-lockfile') === true ? `; version from the repository lockfile${check}` : ''}` : f.path}): ${f.advisories.join(', ')}`)
+      }
       for (const f of r.possible ?? []) say(`  ${f.package}@${f.candidates.join(' or ')} (inlined in ${f.path}; every candidate affected): ${f.advisories.join(', ')}`)
       if (r.remedy) {
         const m = r.remedy
@@ -60,13 +72,13 @@ async function main (argv: string[]): Promise<number> {
           : `  -> ${m.newer} on Open VSX${m.verified ? '' : ' (unverified namespace)'}: fixed ${m.fixed.length}, no longer shipped ${m.notShipped.length}, still affected ${m.stillAffected.length}${m.stillAffected.length > 0 ? ` (${m.stillAffected.join(', ')})` : ''}${m.otherAdvisories.length > 0 ? `, other advisories ${m.otherAdvisories.length} (${m.otherAdvisories.join(', ')})` : ''}${m.undetermined.length > 0 ? `, cannot tell ${m.undetermined.length} (${m.undetermined.join(', ')})` : ''}`)
       }
     }
-    say(`${result.extensions.length} ${argv[0] === 'vsix' ? '.vsix files' : 'extensions'}; ${result.extensions.filter((r) => r.findings.length > 0 || (r.possible ?? []).length > 0).length} ship or inline npm packages with advisories.`)
+    say(`${result.extensions.length} ${argv[0] === 'vsix' ? '.vsix files' : 'extensions'}; ${result.extensions.filter(affected).length} ship or inline npm packages with advisories.`)
     const unknown = result.extensions.map((r) => (r.inlined ?? []).filter((i) => i.version === null && i.candidates === undefined).length)
     const unknownTotal = unknown.reduce((a, b) => a + b, 0)
     if (unknownTotal > 0) say(`${unknownTotal} inlined package${unknownTotal === 1 ? '' : 's'} in ${unknown.filter((n) => n > 0).length} extension${unknown.filter((n) => n > 0).length === 1 ? '' : 's'} could not be checked: no version in the files, and none from the extension repository's lockfile (see "inlined" in --json).`)
   }
   if (result.incomplete || unreadable) return 2
-  return result.extensions.some((r) => r.findings.length > 0 || (r.possible ?? []).length > 0) ? 1 : 0
+  return result.extensions.some(affected) ? 1 : 0
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code }, (e) => { warn(`editor-extension-audit: ${e instanceof Error ? e.message : String(e)}`); process.exitCode = 2 })
