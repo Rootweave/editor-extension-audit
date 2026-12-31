@@ -161,7 +161,7 @@ extensions as published on Open VSX); 2 more have only candidate sets that
 are all affected; the version check refuted 1 finding. 67 extensions inline
 npm packages (3,548, 2,229 with exact versions). Part of the difference from
 the 40 of 2026-12-30 is advisories published in between. With `--deep`
-(`openvsx-top200-deep-2026-12-31.jsonl`): 56 (29%) - 46 more findings in 12
+(`openvsx-top200-deep-2026-12-31.jsonl`): 56 (29%) - 47 more findings in 12
 extensions, 10 of which had none (e.g. semver 7.5.1 in Auto Rename Tag
 0.1.10, follow-redirects 1.15.3 in Tabnine, undici 7.28.0 in tldraw); these
 versions are the closest of the releases compared, not proven exact.
