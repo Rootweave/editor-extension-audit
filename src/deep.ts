@@ -42,6 +42,13 @@ const WHOLE = 0.9
 /** At least this many more matched fingerprints for the count rule. */
 const MIN_MORE = 3
 
+/** Runs `fn` over `items`, at most `n` at a time (tarball downloads in parallel). */
+async function pool<T> (items: T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await fn(items[next++] as T) }))
+}
+const PARALLEL = 6
+
 const major = (v: string): string => { const [a = '', b = ''] = v.split('.'); return a === '0' ? `0.${b}` : a }
 
 /** The stable releases in `version`'s major line, sorted (null: not readable, or `version` not among them). */
@@ -83,7 +90,7 @@ export async function checkVersion (name: string, version: string, line: string[
   }
   let lo = Math.max(0, at - WINDOW)
   let hi = Math.min(line.length - 1, at + WINDOW)
-  for (let i = lo; i <= hi; i++) await score(line[i] as string)
+  await pool(line.slice(lo, hi + 1), PARALLEL, score)
   const bestIndex = (): number => {
     let b = -1
     for (let i = lo; i <= hi; i++) {
@@ -95,7 +102,7 @@ export async function checkVersion (name: string, version: string, line: string[
   }
   for (let k = 0; k < EXTEND; k++) {
     const b = bestIndex()
-    if (b === lo && lo > 0) { const from = Math.max(0, lo - WINDOW); for (let i = from; i < lo; i++) await score(line[i] as string); lo = from } else if (b === hi && hi < line.length - 1) { const to = Math.min(line.length - 1, hi + WINDOW); for (let i = hi + 1; i <= to; i++) await score(line[i] as string); hi = to } else break
+    if (b === lo && lo > 0) { const from = Math.max(0, lo - WINDOW); await pool(line.slice(from, lo), PARALLEL, score); lo = from } else if (b === hi && hi < line.length - 1) { const to = Math.min(line.length - 1, hi + WINDOW); await pool(line.slice(hi + 1, to + 1), PARALLEL, score); hi = to } else break
   }
   const scored = line.slice(lo, hi + 1).map((v) => scores.get(v)).filter((x): x is { version: string, matched: number, share: number } => x != null)
   const mine = scored.find((s) => s.version === version)
@@ -162,12 +169,13 @@ export async function searchVersion (name: string, candidates: string[], code: s
   const bundle = new Set<number>()
   for (const c of code) for (const h of fp.fingerprints(c)) bundle.add(h)
   const scored: Array<{ version: string, matched: number, share: number }> = []
-  for (const v of candidates) {
+  await pool(candidates, PARALLEL, async (v) => {
     const p = await printsOf(name, v)
-    if (p === null) continue
+    if (p === null) return
     const c = fp.containment(p.prints, bundle, 20)
     if (c.total >= 20) scored.push({ version: v, matched: c.matched, share: c.share })
-  }
+  })
+  scored.sort((a, b) => compareVersions(a.version, b.version))
   const best = [...scored].sort((a, b) => b.matched - a.matched || b.share - a.share)[0]
   if (best === undefined || best.share < CONFIRM) return { result: 'unknown', compared: scored.length }
   // About as good: not clearly worse than the best by the rules of checkVersion.

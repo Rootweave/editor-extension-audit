@@ -103,7 +103,7 @@ and the newest release of each major line, at most 24. A finding is added
 only when every release that matches about as well as the best has the
 advisory; the finding lists those releases. This downloads up to 24 tarballs
 per such package and can take minutes for extensions that inline hundreds of
-packages (GitLab Workflow 7.11.1 and Continue 2.1.0 together: 8 minutes, 20
+packages (GitLab Workflow 7.11.1 and Continue 2.1.0 together: under 4 minutes, 20
 findings added, e.g. node-forge 1.4.0 in Continue, about as close: 1.3.2,
 1.3.3). The release between two candidates is not compared, so a version
 found this way is the closest candidate, not proven exact.
