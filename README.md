@@ -1,6 +1,6 @@
 # editor-extension-audit
 
-Version 0.1.0, the first release: the command-line interface, the JSON
+Version 0.1.1 (early releases): the command-line interface, the JSON
 output and the library API may still change.
 
 Editor extensions (VS Code, Cursor, Windsurf, VSCodium, Positron,
@@ -34,7 +34,7 @@ In CI, for the extensions a repository recommends (GitHub Actions step; exit
 status 1 when a recommended extension ships or inlines a vulnerable package):
 
 ```yaml
-- run: npx --yes @rootweave/editor-extension-audit@0.1.0 recommended .
+- run: npx --yes @rootweave/editor-extension-audit@0.1.1 recommended .
 ```
 
 From a checkout: `npm ci && npm run build`, then `node dist/cli.js`.

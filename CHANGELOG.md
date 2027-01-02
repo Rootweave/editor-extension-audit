@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2027-01-02)
 
 - inlined-dependency-audit ^0.1.2: more version banners and strings recognized (Bootstrap, jQuery UI, moment, axios, ...).
 

@@ -1,6 +1,6 @@
 {
   "name": "@rootweave/editor-extension-audit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The npm packages inside your installed editor extensions (VS Code, Cursor, Windsurf, VSCodium): shipped and inlined, with versions, OSV advisories and Open VSX remedies",
   "keywords": [
     "vscode",
